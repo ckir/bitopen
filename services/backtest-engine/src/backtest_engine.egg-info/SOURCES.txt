@@ -1,8 +1,0 @@
-pyproject.toml
-src/backtest_engine.egg-info/PKG-INFO
-src/backtest_engine.egg-info/SOURCES.txt
-src/backtest_engine.egg-info/dependency_links.txt
-src/backtest_engine.egg-info/requires.txt
-src/backtest_engine.egg-info/top_level.txt
-tests/test_engine.py
-tests/test_strategies.py
