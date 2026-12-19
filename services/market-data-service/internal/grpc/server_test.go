@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -136,7 +137,9 @@ func TestGRPCServer_ReflectionDisabledByDefault(t *testing.T) {
 			ListServices: "",
 		},
 	})
-	if err == nil {
+	// Send may return io.EOF when the server has already terminated the stream;
+	// the real status is then surfaced by Recv.
+	if err == nil || errors.Is(err, io.EOF) {
 		_, err = stream.Recv()
 	}
 	require.Error(t, err)
