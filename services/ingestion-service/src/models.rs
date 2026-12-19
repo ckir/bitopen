@@ -1,4 +1,3 @@
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -98,11 +97,6 @@ impl CryptanalyticEvent {
             previous_constant,
             metadata: HashMap::new(),
         }
-    }
-
-    pub fn simhash(&self) -> u64 {
-        let content = format!("{} {}", self.title, self.abstract_text);
-        simhash::simhash(&content)
     }
 }
 

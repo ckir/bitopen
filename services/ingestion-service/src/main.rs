@@ -1,4 +1,4 @@
-use ingestion_service::{models::Config, dedup::DedupEngine, kafka_producer::EventProducer, rate_limiter::RateLimiter};
+use ingestion_service::{models::Config, dedup::DedupEngine, kafka_producer::EventProducer};
 use anyhow::Result;
 use clap::Parser;
 use std::future::Future;

@@ -1,16 +1,7 @@
 use crate::models::Config;
 use anyhow::Result;
 use config::{Config as ConfigBuilder, Environment, File};
-use once_cell::sync::Lazy;
 use std::path::Path;
-
-static CONFIG: Lazy<Config> = Lazy::new(|| {
-    Config::load().expect("Failed to load configuration")
-});
-
-pub fn get_config() -> &'static Config {
-    &CONFIG
-}
 
 impl Config {
     pub fn load() -> Result<Self> {
@@ -38,19 +29,7 @@ impl Config {
         format!("{}-{}", self.kafka.transactional_id_prefix, uuid::Uuid::new_v4())
     }
 
-    pub fn dedup_window_ms(&self) -> i64 {
-        self.dedup.window_ms
-    }
-
-    pub fn dedup_max_entries(&self) -> usize {
-        self.dedup.max_entries
-    }
-
     pub fn polling_interval(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.polling.interval_secs)
-    }
-
-    pub fn lookback_days(&self) -> u64 {
-        self.polling.lookback_days
     }
 }

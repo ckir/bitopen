@@ -42,21 +42,6 @@ impl DedupEngine {
         let content = format!("{} {}", event.title, event.abstract_text);
         simhash::simhash(&content)
     }
-
-    pub async fn clear_expired(&self, older_than_ms: i64) {
-        let mut cache = self.recent.lock().await;
-        let now = chrono::Utc::now().timestamp_millis();
-        // LruCache doesn't have retain, so we rebuild
-        let mut new_cache = LruCache::new(
-            std::num::NonZeroUsize::new(self.config.max_entries).unwrap()
-        );
-        for (k, &v) in cache.iter() {
-            if now - v < older_than_ms {
-                new_cache.put(*k, v);
-            }
-        }
-        *cache = new_cache;
-    }
 }
 
 #[cfg(test)]
