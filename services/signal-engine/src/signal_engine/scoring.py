@@ -2,8 +2,9 @@
 
 import math
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from signal_engine.models import (
     CryptanalyticEvent,
@@ -48,6 +49,10 @@ class HeuristicScorer:
 
     # ECDLP constants for secp256k1/P-256
     BASE_CONSTANT = 3.46  # sqrt(pi/2) ~ 1.25 * sqrt(n) for Pollard's rho
+    _MAX_CLAIM_WEIGHT = max(vars(CLAIM_WEIGHTS).values())
+
+    def __init__(self, model_version: str = "heuristic-v1"):
+        self.model_version = model_version
 
     def credibility(self, source: SourceCredibility) -> float:
         """Get credibility weight for a source."""
@@ -98,8 +103,8 @@ class HeuristicScorer:
                 return 0.5
         return self.claim_weight(claim_type)
 
-    def generate_signal(self, event: CryptanalyticEvent) -> Signal:
-        """Generate a signal from a cryptanalytic event."""
+    def generate_signals(self, event: CryptanalyticEvent) -> list[Signal]:
+        """Generate one Signal per curve from a cryptanalytic event."""
         # Base score from constant delta
         constant_score = self.score_constant_delta(
             event.previous_constant, event.claimed_constant
@@ -108,11 +113,12 @@ class HeuristicScorer:
         # Source credibility factor
         source_cred = self._get_source_credibility(event.source)
 
-        # Claim type weight
+        # Claim type weight normalized to [0, 1]
         claim_wt = self._get_claim_weight(event.claim_type)
+        normalized_claim_wt = max(0.0, min(1.0, claim_wt / self._MAX_CLAIM_WEIGHT))
 
         # Composite confidence score
-        confidence = (constant_score * 0.5 + source_cred * 0.3 + claim_wt * 0.2)
+        confidence = constant_score * 0.5 + source_cred * 0.3 + normalized_claim_wt * 0.2
 
         # Clamp confidence
         confidence = max(0.1, min(0.95, confidence))
@@ -139,67 +145,105 @@ class HeuristicScorer:
         # Expected constant
         expected_constant = event.claimed_constant or self.BASE_CONSTANT
 
-        # Determine curve (use first curve from event)
-        curve = event.curves[0] if event.curves else Curve.SECP256K1
+        curves = event.curves if event.curves else [Curve.SECP256K1]
+        source_val = event.source.value if hasattr(event.source, "value") else event.source
+        claim_val = event.claim_type.value if hasattr(event.claim_type, "value") else event.claim_type
 
-        return Signal(
-            curve=curve,
-            break_prob_1y=break_prob_1y,
-            break_prob_5y=break_prob_5y,
-            expected_constant=expected_constant,
-            confidence=confidence,
-            evidence_ids=[event.event_id],
-            model_version="heuristic-v1",
-            metadata={
-                "source": event.source.value if hasattr(event.source, 'value') else event.source,
-                "claim_type": event.claim_type.value if hasattr(event.claim_type, 'value') else event.claim_type,
-                "constant_score": constant_score,
-                "source_credibility": source_cred,
-                "claim_weight": claim_wt,
-            },
-        )
+        signals: list[Signal] = []
+        for curve in curves:
+            curve_val = curve.value if hasattr(curve, "value") else str(curve)
+            signal_id = uuid5(
+                NAMESPACE_URL,
+                f"{event.event_id}:{curve_val}:{self.model_version}",
+            )
+            signals.append(
+                Signal(
+                    signal_id=signal_id,
+                    curve=curve,
+                    break_prob_1y=break_prob_1y,
+                    break_prob_5y=break_prob_5y,
+                    expected_constant=expected_constant,
+                    confidence=confidence,
+                    evidence_ids=[event.event_id],
+                    model_version=self.model_version,
+                    metadata={
+                        "source": source_val,
+                        "claim_type": claim_val,
+                        "constant_score": constant_score,
+                        "source_credibility": source_cred,
+                        "claim_weight": claim_wt,
+                        "normalized_claim_weight": normalized_claim_wt,
+                    },
+                )
+            )
+        return signals
+
+    def generate_signal(self, event: CryptanalyticEvent) -> Signal:
+        """Generate a single signal (first curve) from a cryptanalytic event."""
+        return self.generate_signals(event)[0]
 
 
 class BayesianUpdater:
-    """Bayesian probability updater for break risk."""
+    """Bayesian probability updater for break risk in log-odds space."""
 
-    def __init__(self, prior: BetaPrior):
-        self.prior = prior
-        self._posteriors: dict[Curve, BetaPrior] = {}
+    _MAX_CLAIM_WEIGHT = max(vars(ClaimTypeWeight()).values())
+    _LOG_ODDS_MIN = -30.0
+    _LOG_ODDS_MAX = 30.0
 
-    def _get_prior(self, curve: Curve) -> BetaPrior:
-        """Get or create prior for a curve."""
-        if curve not in self._posteriors:
-            self._posteriors[curve] = self.prior
-        return self._posteriors[curve]
+    def __init__(
+        self,
+        prior: BetaPrior | None = None,
+        k: float = 3.0,
+        half_life_days: float = 180.0,
+    ):
+        self.prior = prior or BetaPrior(alpha=1.0, beta=99.0)
+        self.k = k
+        self.half_life_days = half_life_days
 
-    def update(self, event: CryptanalyticEvent) -> BetaPrior:
-        """Update posterior with new evidence."""
-        curve = event.curves[0] if event.curves else Curve.SECP256K1
-        prior = self._get_prior(curve)
+        p0 = max(1e-12, min(1.0 - 1e-12, self.prior.mean()))
+        self._l0 = math.log(p0 / (1.0 - p0))
+        self._log_odds: dict[Curve, float] = {}
+        self._last_updated: dict[Curve, datetime] = {}
 
-        # Calculate evidence strength
+    def update(self, curve: Curve, evidence_strength: float, at: datetime) -> float:
+        """Update posterior log-odds for a curve with exponential time decay.
+
+        ℓ ← ℓ₀ + (ℓ − ℓ₀) · 2^(−Δt / half_life) + k · (evidence_strength − 0.5)
+        Returns updated probability strictly bounded in (0, 1).
+        """
+        l_prev = self._log_odds.get(curve, self._l0)
+        if curve in self._last_updated:
+            dt_days = max(0.0, (at - self._last_updated[curve]).total_seconds() / 86400.0)
+            decay = 2.0 ** (-dt_days / self.half_life_days)
+        else:
+            decay = 1.0
+
+        l_new = self._l0 + (l_prev - self._l0) * decay + self.k * (evidence_strength - 0.5)
+        l_new = max(self._LOG_ODDS_MIN, min(self._LOG_ODDS_MAX, l_new))
+
+        self._log_odds[curve] = l_new
+        self._last_updated[curve] = at
+        return self.get_probability(curve)
+
+    def get_probability(self, curve: Curve) -> float:
+        """Get current break probability for a curve, bounded in (0, 1)."""
+        l_val = self._log_odds.get(curve, self._l0)
+        return 1.0 / (1.0 + math.exp(-l_val))
+
+    def get_log_odds(self, curve: Curve) -> float:
+        """Get current log-odds for a curve."""
+        return self._log_odds.get(curve, self._l0)
+
+    def compute_evidence_strength(self, event: CryptanalyticEvent) -> float:
+        """Compute normalized evidence strength in [0, 1] from an event."""
         constant_score = self._score_constant_delta(
             event.previous_constant, event.claimed_constant
         )
         source_cred = self._get_source_credibility(event.source)
         claim_wt = self._get_claim_weight(event.claim_type)
-
-        # Combined evidence weight
-        evidence_strength = constant_score * source_cred * claim_wt
-
-        # Update posterior (evidence suggests increased break probability)
-        # We treat this as a "success" (evidence of vulnerability) with weight = evidence_strength
-        posterior = prior.update(success=True, weight=evidence_strength * 10)
-
-        # Store updated posterior
-        self._posteriors[curve] = posterior
-
-        return posterior
-
-    def get_posterior(self, curve: Curve) -> BetaPrior:
-        """Get current posterior for a curve."""
-        return self._get_prior(curve)
+        norm_claim_wt = max(0.0, min(1.0, claim_wt / self._MAX_CLAIM_WEIGHT))
+        strength = constant_score * 0.5 + source_cred * 0.3 + norm_claim_wt * 0.2
+        return max(0.0, min(1.0, strength))
 
     def _score_constant_delta(self, previous: float | None, claimed: float | None) -> float:
         """Score constant delta (same logic as HeuristicScorer)."""

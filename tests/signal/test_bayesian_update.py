@@ -1,187 +1,68 @@
 """Tests for Bayesian updating in signal engine."""
 
-import pytest
-from datetime import datetime
-from uuid import uuid4
+import math
+from datetime import datetime, timedelta, timezone
 
-# These imports will fail initially - that's expected for TDD
-try:
-    from signal_engine.scoring import BayesianUpdater, BetaPrior
-    from signal_engine.models import CryptanalyticEvent
-except ImportError:
-    BayesianUpdater = None
-    BetaPrior = None
-    CryptanalyticEvent = None
+import pytest
+
+from signal_engine.models import BetaPrior, Curve
+from signal_engine.scoring import BayesianUpdater
 
 
 @pytest.fixture
 def prior():
-    if BetaPrior is None:
-        pytest.skip("signal_engine not implemented yet")
-    return BetaPrior(alpha=2, beta=98)  # ~2% prior, more balanced
+    return BetaPrior(alpha=2.0, beta=98.0)
 
 
 @pytest.fixture
 def updater(prior):
-    if BayesianUpdater is None:
-        pytest.skip("signal_engine not implemented yet")
-    return BayesianUpdater(prior)
-
-
-@pytest.fixture
-def sample_event():
-    """Create a sample CryptanalyticEvent for testing."""
-    if CryptanalyticEvent is None:
-        pytest.skip("signal_engine not implemented yet")
-    return CryptanalyticEvent(
-        event_id=uuid4(),
-        source="eprint",
-        title="Test Paper",
-        abstract_text="Test abstract",
-        authors=["Test Author"],
-        url="https://eprint.iacr.org/2026/001",
-        published_at=int(datetime.utcnow().timestamp() * 1000),
-        curves=["secp256k1"],
-        claim_type="bound_improvement",
-        claimed_constant=2.0,
-        previous_constant=3.46,
-        metadata={},
-    )
+    return BayesianUpdater(prior=prior, k=3.0, half_life_days=180.0)
 
 
 class TestBayesianUpdating:
-    """Test Bayesian probability updating."""
+    """Test log-odds Bayesian probability updating."""
 
-    def test_bayesian_updating_increases_probability_on_repeated_evidence(self, updater, prior):
-        """Multiple independent bound improvements should increase break probability."""
-        # First event: Zhang sqrt(12) -> 3.46
-        event1 = CryptanalyticEvent(
-            event_id=uuid4(),
-            source="eprint",
-            title="Zhang Bound",
-            abstract_text="...",
-            authors=["Zhang"],
-            url="https://eprint.iacr.org/2026/001",
-            published_at=int(datetime.utcnow().timestamp() * 1000),
-            curves=["secp256k1"],
-            claim_type="bound_improvement",
-            claimed_constant=3.46,
-            previous_constant=None,
-            metadata={},
-        )
-        post1 = updater.update(event1)
-        
-        # Second event: Kiltz 3.46 -> 2.0 (independent)
-        event2 = CryptanalyticEvent(
-            event_id=uuid4(),
-            source="eprint",
-            title="Kiltz Bound",
-            abstract_text="...",
-            authors=["Kiltz"],
-            url="https://eprint.iacr.org/2026/002",
-            published_at=int(datetime.utcnow().timestamp() * 1000),
-            curves=["secp256k1"],
-            claim_type="bound_improvement",
-            claimed_constant=2.0,
-            previous_constant=3.46,
-            metadata={},
-        )
-        post2 = updater.update(event2)
-        
-        assert post2.mean() > post1.mean()  # probability increased
-        # Note: variance may increase for very skewed priors; check mean instead
+    def test_bayesian_updating_increases_probability_on_positive_evidence(self, updater, prior):
+        """Repeated positive evidence (> 0.5) should increase break probability."""
+        t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        p1 = updater.update(Curve.SECP256K1, evidence_strength=0.8, at=t0)
+        p2 = updater.update(Curve.SECP256K1, evidence_strength=0.8, at=t0 + timedelta(days=1))
 
-    def test_single_event_updates_prior(self, updater, prior, sample_event):
-        """Single event should update prior."""
-        posterior = updater.update(sample_event)
-        
-        assert posterior.mean() > prior.mean()
-        # Note: variance may increase for very skewed priors; check mean instead
+        assert p1 > prior.mean()
+        assert p2 > p1
 
     def test_stronger_evidence_larger_update(self, prior):
-        """Stronger evidence (larger constant drop) should cause larger update."""
-        weak_updater = BayesianUpdater(prior)
-        strong_updater = BayesianUpdater(prior)
-        
-        # Weak evidence: small constant improvement
-        weak_event = CryptanalyticEvent(
-            event_id=uuid4(),
-            source="eprint",
-            title="Weak",
-            abstract_text="...",
-            authors=["Test"],
-            url="https://eprint.iacr.org/2026/001",
-            published_at=int(datetime.utcnow().timestamp() * 1000),
-            curves=["secp256k1"],
-            claim_type="bound_improvement",
-            claimed_constant=3.2,
-            previous_constant=3.46,
-            metadata={},
-        )
-        
-        # Strong evidence: large constant improvement
-        strong_event = CryptanalyticEvent(
-            event_id=uuid4(),
-            source="eprint",
-            title="Strong",
-            abstract_text="...",
-            authors=["Test"],
-            url="https://eprint.iacr.org/2026/002",
-            published_at=int(datetime.utcnow().timestamp() * 1000),
-            curves=["secp256k1"],
-            claim_type="bound_improvement",
-            claimed_constant=2.0,
-            previous_constant=3.46,
-            metadata={},
-        )
-        
-        weak_post = weak_updater.update(weak_event)
-        strong_post = strong_updater.update(strong_event)
-        
-        assert strong_post.mean() > weak_post.mean()
+        """Stronger evidence should cause larger probability update."""
+        t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        weak_updater = BayesianUpdater(prior=prior)
+        strong_updater = BayesianUpdater(prior=prior)
 
-    def test_credibility_affects_update(self, prior):
-        """Higher credibility sources should cause larger updates."""
-        low_cred_updater = BayesianUpdater(prior)
-        high_cred_updater = BayesianUpdater(prior)
-        
-        # Low credibility: Twitter
-        twitter_event = CryptanalyticEvent(
-            event_id=uuid4(),
-            source="twitter",
-            title="Tweet",
-            abstract_text="...",
-            authors=["@test"],
-            url="https://twitter.com/test/status/123",
-            published_at=int(datetime.utcnow().timestamp() * 1000),
-            curves=["secp256k1"],
-            claim_type="bound_improvement",
-            claimed_constant=2.0,
-            previous_constant=3.46,
-            metadata={},
-        )
-        
-        # High credibility: IACR ePrint
-        eprint_event = CryptanalyticEvent(
-            event_id=uuid4(),
-            source="eprint",
-            title="Paper",
-            abstract_text="...",
-            authors=["Author"],
-            url="https://eprint.iacr.org/2026/001",
-            published_at=int(datetime.utcnow().timestamp() * 1000),
-            curves=["secp256k1"],
-            claim_type="bound_improvement",
-            claimed_constant=2.0,
-            previous_constant=3.46,
-            metadata={},
-        )
-        
-        twitter_post = low_cred_updater.update(twitter_event)
-        eprint_post = high_cred_updater.update(eprint_event)
-        
-        assert eprint_post.mean() > twitter_post.mean()
+        p_weak = weak_updater.update(Curve.SECP256K1, evidence_strength=0.6, at=t0)
+        p_strong = strong_updater.update(Curve.SECP256K1, evidence_strength=0.9, at=t0)
 
+        assert p_strong > p_weak
 
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+    def test_180_day_half_life_decay(self, updater):
+        """After 180 days with neutral evidence (0.5), log-odds deviation halves."""
+        t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        updater.update(Curve.SECP256K1, evidence_strength=0.9, at=t0)
+        l_after_event = updater.get_log_odds(Curve.SECP256K1)
+        l0 = updater._l0
+
+        updater.update(Curve.SECP256K1, evidence_strength=0.5, at=t0 + timedelta(days=180))
+        l_after_180d = updater.get_log_odds(Curve.SECP256K1)
+
+        expected_l = l0 + (l_after_event - l0) * 0.5
+        assert math.isclose(l_after_180d, expected_l, rel_tol=1e-6)
+
+    def test_10000_updates_bounded_in_open_unit_interval(self, updater):
+        """10,000 extreme updates must remain strictly in (0, 1)."""
+        t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for i in range(10_000):
+            strength = 1.0 if i < 5_000 else 0.0
+            prob = updater.update(
+                Curve.SECP256K1,
+                evidence_strength=strength,
+                at=t0 + timedelta(hours=i),
+            )
+            assert 0.0 < prob < 1.0

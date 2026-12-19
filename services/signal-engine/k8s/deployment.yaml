@@ -114,27 +114,3 @@ kind: ServiceAccount
 metadata:
   name: signal-engine
   namespace: crypto-risk
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: signal-engine
-  namespace: crypto-risk
-rules:
-  - apiGroups: [""]
-    resources: ["pods", "configmaps", "secrets"]
-    verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: signal-engine
-  namespace: crypto-risk
-subjects:
-  - kind: ServiceAccount
-    name: signal-engine
-    namespace: crypto-risk
-roleRef:
-  kind: Role
-  name: signal-engine
-  apiGroup: rbac.authorization.k8s.io

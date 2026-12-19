@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     kafka_bootstrap_servers: str = "localhost:9092"
     kafka_input_topic: str = "cryptanalytic.events.v1"
     kafka_output_topic: str = "signals.v1"
+    kafka_dlq_topic: str = "cryptanalytic.events.dlq.v1"
     kafka_consumer_group: str = "signal-engine"
     kafka_enable_auto_commit: bool = False
 
@@ -30,6 +31,8 @@ class Settings(BaseSettings):
     # Scoring
     base_prior_alpha: float = 1.0
     base_prior_beta: float = 99.0
+    bayesian_k: float = 3.0
+    bayesian_half_life_days: float = 180.0
     model_version: str = "heuristic-v1"
 
     # Metrics

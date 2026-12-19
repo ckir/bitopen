@@ -1,5 +1,7 @@
 """TimescaleDB database operations for signal engine."""
 
+from datetime import datetime
+import json
 import logging
 from typing import Any
 from uuid import UUID
@@ -7,7 +9,7 @@ from uuid import UUID
 import asyncpg
 
 from signal_engine.config import settings
-from signal_engine.models import Signal
+from signal_engine.models import Curve, Signal
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +27,6 @@ class SignalDatabase:
             min_size=1,
             max_size=settings.database_pool_size,
         )
-        await self._init_schema()
         logger.info("Connected to TimescaleDB")
 
     async def close(self):
@@ -34,48 +35,53 @@ class SignalDatabase:
             await self.pool.close()
             logger.info("Closed database connection")
 
-    async def _init_schema(self):
-        """Initialize database schema."""
+    async def upsert_signals_and_posteriors(
+        self,
+        signals: list[Signal],
+        posteriors: dict[Curve, tuple[float, float, datetime]],
+    ) -> None:
+        """Upsert signals and curve posteriors atomically in one transaction."""
+        if not self.pool:
+            raise RuntimeError("Database not connected")
+
         async with self.pool.acquire() as conn:
-            # Create signals table if not exists
-            await conn.execute("""
-                CREATE TABLE IF NOT EXISTS signals (
-                    signal_id UUID PRIMARY KEY,
-                    timestamp BIGINT NOT NULL,
-                    curve VARCHAR(20) NOT NULL,
-                    break_prob_1y DOUBLE PRECISION NOT NULL,
-                    break_prob_5y DOUBLE PRECISION NOT NULL,
-                    expected_constant DOUBLE PRECISION,
-                    confidence DOUBLE PRECISION NOT NULL,
-                    evidence_ids UUID[] NOT NULL,
-                    model_version VARCHAR(50) NOT NULL,
-                    metadata JSONB DEFAULT '{}',
-                    created_at TIMESTAMPTZ DEFAULT NOW()
-                );
-            """)
+            async with conn.transaction():
+                for signal in signals:
+                    await conn.execute(
+                        """
+                        INSERT INTO signals (
+                            signal_id, timestamp, curve, break_prob_1y, break_prob_5y,
+                            expected_constant, confidence, evidence_ids, model_version, metadata
+                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                        ON CONFLICT (signal_id, timestamp) DO NOTHING
+                        """,
+                        signal.signal_id,
+                        signal.timestamp,
+                        signal.curve.value,
+                        signal.break_prob_1y,
+                        signal.break_prob_5y,
+                        signal.expected_constant,
+                        signal.confidence,
+                        [str(eid) for eid in signal.evidence_ids],
+                        signal.model_version,
+                        json.dumps(signal.metadata),
+                    )
 
-            # Create hypertable if not already
-            try:
-                await conn.execute("""
-                    SELECT create_hypertable('signals', 'timestamp',
-                        if_not_exists => TRUE,
-                        migrate_data => TRUE
-                    );
-                """)
-            except asyncpg.exceptions.DuplicateObjectError:
-                pass  # Already a hypertable
-
-            # Create index on curve + timestamp for queries
-            await conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_signals_curve_timestamp
-                ON signals (curve, timestamp DESC);
-            """)
-
-            # Create index on model_version for version queries
-            await conn.execute("""
-                CREATE INDEX IF NOT EXISTS idx_signals_model_version
-                ON signals (model_version);
-            """)
+                for curve, (log_odds, probability, updated_at) in posteriors.items():
+                    await conn.execute(
+                        """
+                        INSERT INTO curve_posteriors (curve, log_odds, probability, updated_at)
+                        VALUES ($1, $2, $3, $4)
+                        ON CONFLICT (curve) DO UPDATE SET
+                            log_odds = EXCLUDED.log_odds,
+                            probability = EXCLUDED.probability,
+                            updated_at = EXCLUDED.updated_at
+                        """,
+                        curve.value,
+                        log_odds,
+                        probability,
+                        updated_at,
+                    )
 
     async def upsert_signal(self, signal: Signal) -> None:
         """Insert signal (immutable - no updates)."""
@@ -83,13 +89,14 @@ class SignalDatabase:
             raise RuntimeError("Database not connected")
 
         async with self.pool.acquire() as conn:
-            await conn.execute("""
+            await conn.execute(
+                """
                 INSERT INTO signals (
                     signal_id, timestamp, curve, break_prob_1y, break_prob_5y,
                     expected_constant, confidence, evidence_ids, model_version, metadata
                 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                ON CONFLICT (signal_id) DO NOTHING
-            """,
+                ON CONFLICT (signal_id, timestamp) DO NOTHING
+                """,
                 signal.signal_id,
                 signal.timestamp,
                 signal.curve.value,
@@ -99,7 +106,7 @@ class SignalDatabase:
                 signal.confidence,
                 [str(eid) for eid in signal.evidence_ids],
                 signal.model_version,
-                signal.metadata,
+                json.dumps(signal.metadata),
             )
 
     async def get_latest_signal(self, curve: str) -> dict[str, Any] | None:

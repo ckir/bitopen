@@ -109,6 +109,26 @@ class TestCompositeSignalGeneration:
         
         assert attack_signal.confidence > bound_signal.confidence
 
+    def test_generate_signals_three_curves_deterministic_ids(self, scorer, sample_event):
+        """3-curve event should produce 3 Signals with deterministic uuid5 IDs."""
+        from uuid import NAMESPACE_URL, uuid5
+
+        three_curve_event = sample_event.model_copy(
+            update={"curves": ["secp256k1", "P-256", "ed25519"]}
+        )
+        signals = scorer.generate_signals(three_curve_event)
+        assert len(signals) == 3
+
+        expected_curves = ["secp256k1", "P-256", "ed25519"]
+        for signal, curve_str in zip(signals, expected_curves):
+            assert signal.curve.value == curve_str
+            expected_id = uuid5(
+                NAMESPACE_URL,
+                f"{three_curve_event.event_id}:{curve_str}:{scorer.model_version}",
+            )
+            assert signal.signal_id == expected_id
+            assert 0.0 <= signal.metadata["normalized_claim_weight"] <= 1.0
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

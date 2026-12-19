@@ -1,5 +1,6 @@
 """Signal Engine main entry point."""
 
+from datetime import datetime, timezone
 import asyncio
 import logging
 import signal as sig
@@ -11,6 +12,7 @@ from signal_engine.config import settings
 from signal_engine.consumer import EventConsumer
 from signal_engine.kafka_producer import SignalProducer
 from signal_engine.database import SignalDatabase
+from signal_engine.models import BetaPrior, Curve, Signal
 from signal_engine.scoring import HeuristicScorer, BayesianUpdater
 
 # Configure structured logging
@@ -20,7 +22,9 @@ structlog.configure(
         structlog.processors.add_log_level,
         structlog.processors.JSONRenderer() if settings.log_json else structlog.dev.ConsoleRenderer(),
     ],
-    wrapper_class=structlog.make_filtering_bound_logger(settings.log_level),
+    wrapper_class=structlog.make_filtering_bound_logger(
+        getattr(logging, settings.log_level.upper(), logging.INFO)
+    ),
 )
 
 logger = structlog.get_logger()
@@ -30,12 +34,17 @@ class SignalEngine:
     """Main signal engine service."""
 
     def __init__(self):
-        self.consumer = EventConsumer()
         self.producer = SignalProducer()
+        self.consumer = EventConsumer(dlq_producer=self.producer)
         self.database = SignalDatabase()
-        self.scorer = HeuristicScorer()
+        self.scorer = HeuristicScorer(model_version=settings.model_version)
         self.bayesian = BayesianUpdater(
-            prior=None  # Will use default in HeuristicScorer
+            prior=BetaPrior(
+                alpha=settings.base_prior_alpha,
+                beta=settings.base_prior_beta,
+            ),
+            k=settings.bayesian_k,
+            half_life_days=settings.bayesian_half_life_days,
         )
         self._running = False
 
@@ -74,10 +83,10 @@ class SignalEngine:
         while self._running:
             try:
                 events = await self.consumer.consume()
+                if not events:
+                    continue
 
-                for event in events:
-                    await self._process_event(event)
-
+                await self._process_batch(events)
                 await self.consumer.commit()
 
             except asyncio.CancelledError:
@@ -86,42 +95,28 @@ class SignalEngine:
                 logger.error(f"Error in processing loop: {e}", exc_info=True)
                 await asyncio.sleep(1)  # Brief pause before retry
 
-    async def _process_event(self, event) -> None:
-        """Process a single cryptanalytic event."""
-        try:
-            logger.info(
-                "Processing event",
-                event_id=str(event.event_id),
-                source=event.source.value,
-                title=event.title[:100],
-            )
+    async def _process_batch(self, events) -> None:
+        """Process a batch of events: score, update posteriors, persist, then produce."""
+        all_signals: list[Signal] = []
+        posteriors: dict[Curve, tuple[float, float, datetime]] = {}
 
-            # Generate heuristic signal
-            signal = self.scorer.generate_signal(event)
+        for event in events:
+            signals = self.scorer.generate_signals(event)
+            all_signals.extend(signals)
 
-            # Update Bayesian posterior
-            self.bayesian.update(event)
+            evidence_strength = self.bayesian.compute_evidence_strength(event)
+            event_at = datetime.fromtimestamp(event.published_at / 1000.0, tz=timezone.utc)
+            for s in signals:
+                prob = self.bayesian.update(s.curve, evidence_strength, event_at)
+                posteriors[s.curve] = (
+                    self.bayesian.get_log_odds(s.curve),
+                    prob,
+                    event_at,
+                )
 
-            # Send to Kafka
-            await self.producer.send(signal)
-
-            # Persist to database
-            await self.database.upsert_signal(signal)
-
-            logger.info(
-                "Signal generated",
-                signal_id=str(signal.signal_id),
-                curve=signal.curve.value,
-                break_prob_1y=signal.break_prob_1y,
-                break_prob_5y=signal.break_prob_5y,
-                confidence=signal.confidence,
-            )
-
-        except Exception as e:
-            logger.error(
-                f"Failed to process event {event.event_id}: {e}",
-                exc_info=True,
-            )
+        if all_signals:
+            await self.database.upsert_signals_and_posteriors(all_signals, posteriors)
+            await self.producer.send_batch(all_signals)
 
 
 async def main():

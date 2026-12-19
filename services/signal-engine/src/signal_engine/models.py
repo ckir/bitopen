@@ -1,11 +1,11 @@
 """Pydantic models for signal engine."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field
 
 
 class SourceCredibility(str, Enum):
@@ -45,8 +45,6 @@ class Curve(str, Enum):
 class CryptanalyticEvent(BaseModel):
     """Cryptanalytic event from ingestion service."""
 
-    model_config = ConfigDict(use_enum_values=True)
-
     event_id: UUID = Field(default_factory=uuid4)
     source: SourceCredibility
     title: str
@@ -64,10 +62,8 @@ class CryptanalyticEvent(BaseModel):
 class Signal(BaseModel):
     """Generated trading signal."""
 
-    model_config = ConfigDict(use_enum_values=True)
-
     signal_id: UUID = Field(default_factory=uuid4)
-    timestamp: int = Field(default_factory=lambda: int(datetime.utcnow().timestamp() * 1000))
+    timestamp: int = Field(default_factory=lambda: int(datetime.now(timezone.utc).timestamp() * 1000))
     curve: Curve
     break_prob_1y: float = Field(ge=0.0, le=1.0)
     break_prob_5y: float = Field(ge=0.0, le=1.0)
