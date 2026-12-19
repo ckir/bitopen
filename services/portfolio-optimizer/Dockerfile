@@ -9,9 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     g++ \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml ./
-COPY src/ ./src/
-RUN pip install --no-cache-dir --break-system-packages -e .
+COPY services/portfolio-optimizer/pyproject.toml ./
+COPY services/portfolio-optimizer/src/ ./src/
+RUN pip install --no-cache-dir --break-system-packages .
 
 # Runtime stage
 FROM python:3.11-slim
@@ -26,7 +26,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
-COPY src/ ./src/
+COPY services/portfolio-optimizer/src/ ./src/
+COPY gen/python/src/ ./gen/python/src/
+
+ENV PYTHONPATH=/app/src:/app/gen/python/src
 
 # Create non-root user
 RUN adduser --disabled-password --gecos "" --uid 1000 appuser \
@@ -34,6 +37,6 @@ RUN adduser --disabled-password --gecos "" --uid 1000 appuser \
 
 USER appuser
 
-EXPOSE 8080 9090
+EXPOSE 50051 9090
 
 CMD ["python", "-m", "portfolio_optimizer.main"]

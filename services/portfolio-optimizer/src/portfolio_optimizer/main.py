@@ -144,22 +144,10 @@ class PortfolioOptimizerService:
             "details": hedge.details,
         }
     
-    async def run_periodic_optimization(self):
-        """Run periodic portfolio optimization."""
-        logger.info("Starting periodic optimization runner")
-        while True:
-            try:
-                # In production, this would fetch current signals, positions, and market data
-                # For now, just log that we're running
-                logger.info("Periodic optimization tick")
-                await asyncio.sleep(3600)  # Run hourly
-            except Exception as e:
-                logger.error("Periodic optimization error", error=str(e))
-                await asyncio.sleep(60)
-
-
 async def main():
     """Main entry point."""
+    from portfolio_optimizer.grpc_server import serve
+
     structlog.configure(
         processors=[
             structlog.processors.TimeStamper(fmt="iso"),
@@ -167,15 +155,12 @@ async def main():
             structlog.processors.JSONRenderer(),
         ]
     )
-    
+
     # Start Prometheus metrics server
     start_http_server(settings.metrics_port)
     logger.info("Prometheus metrics server started", port=settings.metrics_port)
-    
-    service = PortfolioOptimizerService()
-    
-    # Run periodic optimization
-    await service.run_periodic_optimization()
+
+    await serve(port=50051)
 
 
 if __name__ == "__main__":
