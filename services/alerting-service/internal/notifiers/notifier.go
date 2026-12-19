@@ -72,14 +72,6 @@ func (b *BaseNotifier) ShouldSend(severity string) bool {
 	return false
 }
 
-func (b *BaseNotifier) Send(ctx context.Context, alert models.Alert) error {
-	if !b.enabled || !b.ShouldSend(alert.Severity) {
-		return nil
-	}
-	return b.send(ctx, alert)
-}
-
-// send is implemented by concrete notifiers
-func (b *BaseNotifier) send(ctx context.Context, alert models.Alert) error {
-	return nil
+func (b *BaseNotifier) ShouldDeliver(severity string) bool {
+	return b.enabled && b.ShouldSend(severity)
 }

@@ -1,8 +1,10 @@
 package notifiers
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"html/template"
 	"strings"
 	"time"
 
@@ -24,7 +26,10 @@ func NewEmailNotifier(config models.EmailConfig) *EmailNotifier {
 	}
 }
 
-func (e *EmailNotifier) send(ctx context.Context, alert models.Alert) error {
+func (e *EmailNotifier) Send(ctx context.Context, alert models.Alert) error {
+	if !e.ShouldDeliver(alert.Severity) {
+		return nil
+	}
 	if len(e.config.To) == 0 {
 		return fmt.Errorf("no email recipients configured")
 	}
@@ -66,17 +71,7 @@ func (e *EmailNotifier) send(ctx context.Context, alert models.Alert) error {
 	}
 
 	// Send with context
-	sendErr := make(chan error, 1)
-	go func() {
-		sendErr <- client.DialAndSend(msg)
-	}()
-
-	select {
-	case err := <-sendErr:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return client.DialAndSendWithContext(ctx, msg)
 }
 
 func (e *EmailNotifier) buildTextBody(alert models.Alert) string {
@@ -101,23 +96,14 @@ func (e *EmailNotifier) buildTextBody(alert models.Alert) string {
 	return sb.String()
 }
 
-func (e *EmailNotifier) buildHTMLBody(alert models.Alert) string {
-	severityColor := "#28a745" // green
-	switch alert.Severity {
-	case "warning":
-		severityColor = "#ffc107"
-	case "critical":
-		severityColor = "#dc3545"
-	}
-
-	return fmt.Sprintf(`
+var emailHTMLTemplate = template.Must(template.New("alertEmail").Parse(`
 <!DOCTYPE html>
 <html>
 <head>
     <style>
         body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
         .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background-color: %s; color: white; padding: 15px; border-radius: 5px 5px 0 0; }
+        .header { background-color: {{.SeverityColor}}; color: white; padding: 15px; border-radius: 5px 5px 0 0; }
         .content { background-color: #f8f9fa; padding: 20px; border-radius: 0 0 5px 5px; }
         .field { margin-bottom: 10px; }
         .label { font-weight: bold; color: #555; }
@@ -128,48 +114,67 @@ func (e *EmailNotifier) buildHTMLBody(alert models.Alert) string {
 <body>
     <div class="container">
         <div class="header">
-            <h2>CryptoRisk Alert: %s</h2>
-            <p>Severity: <strong>%s</strong> | Rule: <strong>%s</strong></p>
+            <h2>CryptoRisk Alert: {{.Rule}}</h2>
+            <p>Severity: <strong>{{.SeverityUpper}}</strong> | Rule: <strong>{{.Rule}}</strong></p>
         </div>
         <div class="content">
-            <p>%s</p>
+            <p>{{.Message}}</p>
             <h3>Signal Details</h3>
-            <div class="field"><span class="label">Curve:</span> <span class="value">%s</span></div>
-            <div class="field"><span class="label">Break Probability (1Y):</span> <span class="value">%.4f</span></div>
-            <div class="field"><span class="label">Break Probability (5Y):</span> <span class="value">%.4f</span></div>
-            <div class="field"><span class="label">Expected Constant:</span> <span class="value">%.2f</span></div>
-            <div class="field"><span class="label">Confidence:</span> <span class="value">%.2f</span></div>
-            <div class="field"><span class="label">Model Version:</span> <span class="value">%s</span></div>
-            %s
+            <div class="field"><span class="label">Curve:</span> <span class="value">{{.Curve}}</span></div>
+            <div class="field"><span class="label">Break Probability (1Y):</span> <span class="value">{{printf "%.4f" .BreakProb1Y}}</span></div>
+            <div class="field"><span class="label">Break Probability (5Y):</span> <span class="value">{{printf "%.4f" .BreakProb5Y}}</span></div>
+            <div class="field"><span class="label">Expected Constant:</span> <span class="value">{{printf "%.2f" .ExpectedConstant}}</span></div>
+            <div class="field"><span class="label">Confidence:</span> <span class="value">{{printf "%.2f" .Confidence}}</span></div>
+            <div class="field"><span class="label">Model Version:</span> <span class="value">{{.ModelVersion}}</span></div>
+            {{if .EvidenceIDs}}
+            <div class="evidence"><span class="label">Evidence IDs:</span><ul>
+                {{range .EvidenceIDs}}<li>{{.}}</li>{{end}}
+            </ul></div>
+            {{end}}
         </div>
     </div>
 </body>
 </html>
-	`,
-		severityColor,
-		alert.Rule,
-		strings.ToUpper(alert.Severity),
-		alert.Rule,
-		alert.Message,
-		alert.Signal.Curve,
-		alert.Signal.BreakProb1Y,
-		alert.Signal.BreakProb5Y,
-		alert.Signal.ExpectedConstant,
-		alert.Signal.Confidence,
-		alert.Signal.ModelVersion,
-		e.evidenceHTML(alert.Signal.EvidenceIDs),
-	)
-}
+`))
 
-func (e *EmailNotifier) evidenceHTML(ids []string) string {
-	if len(ids) == 0 {
-		return ""
+func (e *EmailNotifier) buildHTMLBody(alert models.Alert) string {
+	severityColor := "#28a745" // green
+	switch alert.Severity {
+	case "warning":
+		severityColor = "#ffc107"
+	case "critical":
+		severityColor = "#dc3545"
 	}
-	var sb strings.Builder
-	sb.WriteString("<div class='evidence'><span class='label'>Evidence IDs:</span><ul>")
-	for _, id := range ids {
-		sb.WriteString(fmt.Sprintf("<li>%s</li>", id))
+
+	data := struct {
+		SeverityColor    string
+		SeverityUpper    string
+		Rule             string
+		Message          string
+		Curve            string
+		BreakProb1Y      float64
+		BreakProb5Y      float64
+		ExpectedConstant float64
+		Confidence       float64
+		ModelVersion     string
+		EvidenceIDs      []string
+	}{
+		SeverityColor:    severityColor,
+		SeverityUpper:    strings.ToUpper(alert.Severity),
+		Rule:             alert.Rule,
+		Message:          alert.Message,
+		Curve:            alert.Signal.Curve,
+		BreakProb1Y:      alert.Signal.BreakProb1Y,
+		BreakProb5Y:      alert.Signal.BreakProb5Y,
+		ExpectedConstant: alert.Signal.ExpectedConstant,
+		Confidence:       alert.Signal.Confidence,
+		ModelVersion:     alert.Signal.ModelVersion,
+		EvidenceIDs:      alert.Signal.EvidenceIDs,
 	}
-	sb.WriteString("</ul></div>")
-	return sb.String()
+
+	var buf bytes.Buffer
+	if err := emailHTMLTemplate.Execute(&buf, data); err != nil {
+		return e.buildTextBody(alert)
+	}
+	return buf.String()
 }

@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/spf13/viper"
 
 	"github.com/crypto-risk/alerting-service/internal/config"
 	"github.com/crypto-risk/alerting-service/internal/kafka"
@@ -55,10 +57,10 @@ func init() {
 }
 
 func main() {
-	flag.String("config", "", "Path to config file")
+	configPath := flag.String("config", "", "Path to config file")
 	flag.Parse()
 
-	cfg, err := config.Load()
+	cfg, err := config.Load(*configPath)
 	if err != nil {
 		slog.Error("Failed to load config", "error", err)
 		os.Exit(1)
@@ -74,7 +76,25 @@ func main() {
 	)
 
 	// Create rule engine
-	ruleEngine, err := rules.NewRuleEngine(rules.DefaultRules())
+	ruleList := rules.DefaultRules()
+	if cfg.Rules.RulesFile != "" {
+		rv := viper.New()
+		rv.SetConfigFile(cfg.Rules.RulesFile)
+		if err := rv.ReadInConfig(); err != nil {
+			logger.Error("Failed to read rules file", "path", cfg.Rules.RulesFile, "error", err)
+			os.Exit(1)
+		}
+		var fileRules []models.Rule
+		if err := rv.UnmarshalKey("rules", &fileRules); err != nil {
+			logger.Error("Failed to unmarshal rules file", "path", cfg.Rules.RulesFile, "error", err)
+			os.Exit(1)
+		}
+		if len(fileRules) > 0 {
+			ruleList = fileRules
+		}
+	}
+
+	ruleEngine, err := rules.NewRuleEngine(ruleList)
 	if err != nil {
 		logger.Error("Failed to create rule engine", "error", err)
 		os.Exit(1)
@@ -141,7 +161,7 @@ func main() {
 
 func setupLogger(logging config.LoggingConfig) *slog.Logger {
 	var level slog.Level
-	switch logging.Level {
+	switch strings.ToLower(logging.Level) {
 	case "debug":
 		level = slog.LevelDebug
 	case "info":

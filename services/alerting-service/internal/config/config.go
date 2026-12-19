@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"time"
 
 	"github.com/crypto-risk/alerting-service/internal/models"
@@ -36,13 +37,17 @@ type LoggingConfig struct {
 	Format string `mapstructure:"format"`
 }
 
-func Load() (*Config, error) {
+func Load(path string) (*Config, error) {
 	v := viper.New()
-	v.SetConfigName("config")
-	v.SetConfigType("yaml")
-	v.AddConfigPath(".")
-	v.AddConfigPath("./config")
-	v.AddConfigPath("/etc/alerting-service")
+	if path != "" {
+		v.SetConfigFile(path)
+	} else {
+		v.SetConfigName("config")
+		v.SetConfigType("yaml")
+		v.AddConfigPath(".")
+		v.AddConfigPath("./config")
+		v.AddConfigPath("/etc/alerting-service")
+	}
 
 	// Set defaults
 	setDefaults(v)
@@ -56,8 +61,9 @@ func Load() (*Config, error) {
 	}
 
 	// Bind environment variables
-	v.AutomaticEnv()
 	v.SetEnvPrefix("ALERTING")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
 
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {

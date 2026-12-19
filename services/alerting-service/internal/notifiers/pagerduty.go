@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 type PagerDutyNotifier struct {
 	BaseNotifier
 	integrationKey string
+	eventsURL      string
 	client         *http.Client
 }
 
@@ -22,11 +24,15 @@ func NewPagerDutyNotifier(config models.PagerDutyConfig) *PagerDutyNotifier {
 	return &PagerDutyNotifier{
 		BaseNotifier:   base,
 		integrationKey: config.IntegrationKey,
+		eventsURL:      "https://events.pagerduty.com/v2/enqueue",
 		client:         &http.Client{Timeout: 10 * time.Second},
 	}
 }
 
-func (p *PagerDutyNotifier) send(ctx context.Context, alert models.Alert) error {
+func (p *PagerDutyNotifier) Send(ctx context.Context, alert models.Alert) error {
+	if !p.ShouldDeliver(alert.Severity) {
+		return nil
+	}
 	if p.integrationKey == "" {
 		return fmt.Errorf("pagerduty integration key not configured")
 	}
@@ -72,7 +78,7 @@ func (p *PagerDutyNotifier) send(ctx context.Context, alert models.Alert) error 
 		return fmt.Errorf("failed to marshal pagerduty event: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://events.pagerduty.com/v2/enqueue", bytes.NewBuffer(payload))
+	req, err := http.NewRequestWithContext(ctx, "POST", p.eventsURL, bytes.NewBuffer(payload))
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
@@ -82,7 +88,10 @@ func (p *PagerDutyNotifier) send(ctx context.Context, alert models.Alert) error 
 	if err != nil {
 		return fmt.Errorf("failed to send pagerduty event: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+	}()
 
 	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("pagerduty returned status %d", resp.StatusCode)

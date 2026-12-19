@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
-	"time"
 
 	"github.com/slack-go/slack"
 
@@ -16,9 +16,10 @@ import (
 type SlackNotifier struct {
 	BaseNotifier
 	webhookURL string
-	channel   string
-	username  string
-	iconEmoji string
+	channel    string
+	username   string
+	iconEmoji  string
+	client     *http.Client
 }
 
 func NewSlackNotifier(config models.SlackConfig) *SlackNotifier {
@@ -30,10 +31,14 @@ func NewSlackNotifier(config models.SlackConfig) *SlackNotifier {
 		channel:      config.Channel,
 		username:     config.Username,
 		iconEmoji:    config.IconEmoji,
+		client:       newSafeHTTPClient(),
 	}
 }
 
-func (s *SlackNotifier) send(ctx context.Context, alert models.Alert) error {
+func (s *SlackNotifier) Send(ctx context.Context, alert models.Alert) error {
+	if !s.ShouldDeliver(alert.Severity) {
+		return nil
+	}
 	if s.webhookURL == "" {
 		return fmt.Errorf("slack webhook URL not configured")
 	}
@@ -70,7 +75,10 @@ func (s *SlackNotifier) send(ctx context.Context, alert models.Alert) error {
 			if i > 0 {
 				evidenceStr += ", "
 			}
-			evidenceStr += id[:8] // short ID
+			if len(id) > 8 {
+				id = id[:8]
+			}
+			evidenceStr += id // short ID
 		}
 		attachment.Fields = append(attachment.Fields, slack.AttachmentField{
 			Title: "Evidence IDs", Value: evidenceStr, Short: false,
@@ -96,12 +104,14 @@ func (s *SlackNotifier) send(ctx context.Context, alert models.Alert) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to send slack webhook: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("slack webhook returned status %d", resp.StatusCode)

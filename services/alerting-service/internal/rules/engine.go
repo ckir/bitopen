@@ -2,6 +2,8 @@ package rules
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 
 type RuleEngine struct {
 	rules    []models.Rule
+	programs map[string]cel.Program
 	env      *cel.Env
 	lastFire map[string]time.Time
 	mu       sync.RWMutex
@@ -27,11 +30,34 @@ func NewRuleEngine(rules []models.Rule) (*RuleEngine, error) {
 		return nil, fmt.Errorf("failed to create CEL env: %w", err)
 	}
 
-	return &RuleEngine{
-		rules:    rules,
+	e := &RuleEngine{
+		rules:    make([]models.Rule, 0, len(rules)),
+		programs: make(map[string]cel.Program, len(rules)),
 		env:      env,
 		lastFire: make(map[string]time.Time),
-	}, nil
+	}
+
+	for _, r := range rules {
+		if err := e.AddRule(r); err != nil {
+			return nil, err
+		}
+	}
+
+	return e, nil
+}
+
+func (e *RuleEngine) compileRule(rule models.Rule) (cel.Program, error) {
+	ast, issues := e.env.Compile(rule.Condition)
+	if issues != nil && issues.Err() != nil {
+		return nil, fmt.Errorf("invalid CEL condition for rule %q: %w", rule.Name, issues.Err())
+	}
+
+	prg, err := e.env.Program(ast, cel.CostLimit(1000))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create CEL program for rule %q: %w", rule.Name, err)
+	}
+
+	return prg, nil
 }
 
 func (e *RuleEngine) Evaluate(signal models.Signal) []models.Alert {
@@ -41,34 +67,30 @@ func (e *RuleEngine) Evaluate(signal models.Signal) []models.Alert {
 	var alerts []models.Alert
 	now := time.Now()
 
+	// Convert signal to map with snake_case keys matching CEL expression
+	signalMap := map[string]interface{}{
+		"signal_id":     signal.SignalID,
+		"timestamp":     signal.Timestamp.Unix(),
+		"curve":         signal.Curve,
+		"break_prob_1y": signal.BreakProb1Y,
+		"break_prob_5y": signal.BreakProb5Y,
+		"confidence":    signal.Confidence,
+		"evidence_ids":  signal.EvidenceIDs,
+		"model_version": signal.ModelVersion,
+	}
+	if signal.ExpectedConstant != 0 {
+		signalMap["expected_constant"] = signal.ExpectedConstant
+	}
+
 	for _, rule := range e.rules {
-		if e.inCooldownLocked(rule.Name, now) {
+		cooldownKey := rule.Name + ":" + signal.Curve
+		if e.inCooldownLocked(cooldownKey, rule.Cooldown, now) {
 			continue
 		}
 
-		// Compile and evaluate the condition
-		ast, issues := e.env.Compile(rule.Condition)
-		if issues != nil && issues.Err() != nil {
-			// Skip invalid conditions silently
+		prg, ok := e.programs[rule.Name]
+		if !ok {
 			continue
-		}
-
-		prg, err := e.env.Program(ast)
-		if err != nil {
-			continue
-		}
-
-		// Convert signal to map with snake_case keys matching CEL expression
-		signalMap := map[string]interface{}{
-			"signal_id":          signal.SignalID,
-			"timestamp":          signal.Timestamp.Unix(),
-			"curve":              signal.Curve,
-			"break_prob_1y":      signal.BreakProb1Y,
-			"break_prob_5y":      signal.BreakProb5Y,
-			"expected_constant":  signal.ExpectedConstant,
-			"confidence":         signal.Confidence,
-			"evidence_ids":       signal.EvidenceIDs,
-			"model_version":      signal.ModelVersion,
 		}
 
 		out, _, err := prg.Eval(map[string]interface{}{"signal": signalMap})
@@ -87,35 +109,38 @@ func (e *RuleEngine) Evaluate(signal models.Signal) []models.Alert {
 				Message:   fmt.Sprintf("Rule '%s' triggered: %s", rule.Name, rule.Condition),
 			}
 			alerts = append(alerts, alert)
-			e.lastFire[rule.Name] = now
+			e.lastFire[cooldownKey] = now
 		}
 	}
 
 	return alerts
 }
 
-func (e *RuleEngine) inCooldownLocked(ruleName string, now time.Time) bool {
-	last, ok := e.lastFire[ruleName]
+func (e *RuleEngine) inCooldownLocked(cooldownKey string, cooldown time.Duration, now time.Time) bool {
+	last, ok := e.lastFire[cooldownKey]
 	if !ok {
 		return false
 	}
-
-	for _, r := range e.rules {
-		if r.Name == ruleName {
-			return now.Sub(last) < r.Cooldown
-		}
-	}
-	return false
+	return now.Sub(last) < cooldown
 }
 
 func (e *RuleEngine) GetRules() []models.Rule {
-	return e.rules
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return slices.Clone(e.rules)
 }
 
-func (e *RuleEngine) AddRule(rule models.Rule) {
+func (e *RuleEngine) AddRule(rule models.Rule) error {
+	prg, err := e.compileRule(rule)
+	if err != nil {
+		return err
+	}
+
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.rules = append(e.rules, rule)
+	e.programs[rule.Name] = prg
+	return nil
 }
 
 func (e *RuleEngine) RemoveRule(name string) {
@@ -124,7 +149,13 @@ func (e *RuleEngine) RemoveRule(name string) {
 	for i, r := range e.rules {
 		if r.Name == name {
 			e.rules = append(e.rules[:i], e.rules[i+1:]...)
-			delete(e.lastFire, name)
+			delete(e.programs, name)
+			prefix := name + ":"
+			for k := range e.lastFire {
+				if strings.HasPrefix(k, prefix) {
+					delete(e.lastFire, k)
+				}
+			}
 			break
 		}
 	}
@@ -159,13 +190,13 @@ func DefaultRules() []models.Rule {
 		},
 		{
 			Name:      "constant_drop_critical",
-			Condition: `signal.expected_constant < 2.0`,
+			Condition: `has(signal.expected_constant) && signal.expected_constant < 2.0`,
 			Severity:  "critical",
 			Cooldown:  1 * time.Hour,
 		},
 		{
 			Name:      "constant_drop_warning",
-			Condition: `signal.expected_constant < 2.5`,
+			Condition: `has(signal.expected_constant) && signal.expected_constant < 2.5`,
 			Severity:  "warning",
 			Cooldown:  30 * time.Minute,
 		},

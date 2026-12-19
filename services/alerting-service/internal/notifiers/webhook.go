@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -24,11 +25,14 @@ func NewWebhookNotifier(config models.WebhookConfig) *WebhookNotifier {
 		BaseNotifier: base,
 		url:          config.URL,
 		headers:      config.Headers,
-		client:       &http.Client{Timeout: 10 * time.Second},
+		client:       newSafeHTTPClient(),
 	}
 }
 
-func (w *WebhookNotifier) send(ctx context.Context, alert models.Alert) error {
+func (w *WebhookNotifier) Send(ctx context.Context, alert models.Alert) error {
+	if !w.ShouldDeliver(alert.Severity) {
+		return nil
+	}
 	if w.url == "" {
 		return fmt.Errorf("webhook URL not configured")
 	}
@@ -70,7 +74,10 @@ func (w *WebhookNotifier) send(ctx context.Context, alert models.Alert) error {
 	if err != nil {
 		return fmt.Errorf("failed to send webhook: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+	}()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("webhook returned status %d", resp.StatusCode)
