@@ -10,6 +10,8 @@ from datetime import datetime
 from typing import Any
 
 import pandas as pd
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +24,11 @@ class FactorLibrary:
     Uses lazy imports to avoid circular dependencies.
     """
     
-    def __init__(self, db_url: str):
-        self._db_url = db_url
+    def __init__(self, db_or_engine: Engine | str):
+        if isinstance(db_or_engine, Engine):
+            self.engine: Engine = db_or_engine
+        else:
+            self.engine: Engine = create_engine(db_or_engine, pool_pre_ping=True)
         self._cryptanalytic = None
         self._market = None
         self._risk = None
@@ -33,7 +38,7 @@ class FactorLibrary:
         """Lazy load cryptanalytic factor library."""
         if self._cryptanalytic is None:
             from research_api.factors.cryptanalytic import CryptanalyticFactorLibrary
-            self._cryptanalytic = CryptanalyticFactorLibrary(self._db_url)
+            self._cryptanalytic = CryptanalyticFactorLibrary(self.engine)
         return self._cryptanalytic
     
     @property
@@ -41,7 +46,7 @@ class FactorLibrary:
         """Lazy load market factor library."""
         if self._market is None:
             from research_api.factors.market import MarketFactorLibrary
-            self._market = MarketFactorLibrary(self._db_url)
+            self._market = MarketFactorLibrary(self.engine)
         return self._market
     
     @property
@@ -49,7 +54,7 @@ class FactorLibrary:
         """Lazy load risk factor library."""
         if self._risk is None:
             from research_api.factors.risk import RiskFactorLibrary
-            self._risk = RiskFactorLibrary(self._db_url)
+            self._risk = RiskFactorLibrary(self.engine)
         return self._risk
     
     def get_factor(

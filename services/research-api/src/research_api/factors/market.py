@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
 logger = logging.getLogger(__name__)
@@ -31,8 +31,11 @@ class MarketFactorLibrary:
     - realized_vol: Realized volatility from high-frequency data
     """
     
-    def __init__(self, db_url: str):
-        self.engine: Engine = create_engine(db_url, pool_pre_ping=True)
+    def __init__(self, db_or_engine: Engine | str):
+        if isinstance(db_or_engine, Engine):
+            self.engine: Engine = db_or_engine
+        else:
+            self.engine: Engine = create_engine(db_or_engine, pool_pre_ping=True)
         self._factor_methods = {
             "returns": self._returns,
             "log_returns": self._returns,
@@ -74,79 +77,166 @@ class MarketFactorLibrary:
     
     # --- Private factor implementations ---
     
-    def _returns(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: str = "1H", **kwargs: Any) -> pd.Series:
+    @staticmethod
+    def _bucket_interval(freq: str) -> str:
+        """Convert a pandas frequency string into a PostgreSQL interval string."""
+        seconds = int(pd.Timedelta(freq).total_seconds())
+        return f"{seconds} seconds"
+
+    @staticmethod
+    def _periods_per_year(freq: str) -> float:
+        """Derive annualization periods per year from a pandas frequency string."""
+        return float(pd.Timedelta("365D") / pd.Timedelta(freq))
+
+    @staticmethod
+    def _build_exchange_filter(
+        exchange: str | None, params: dict[str, Any]
+    ) -> str:
+        """Append optional exchange filter to query params."""
+        if exchange is not None:
+            params["exchange"] = exchange
+            return "AND exchange = :exchange"
+        return ""
+
+    def _returns(
+        self,
+        symbol: str,
+        start: pd.Timestamp,
+        end: pd.Timestamp,
+        window: str = "1h",
+        exchange: str | None = None,
+        **kwargs: Any,
+    ) -> pd.Series:
         """Log returns at specified frequency."""
-        sql = """
-        SELECT timestamp, last as price
+        params: dict[str, Any] = {
+            "symbol": symbol,
+            "start": start,
+            "end": end,
+            "bucket": self._bucket_interval(window),
+        }
+        exchange_filter = self._build_exchange_filter(exchange, params)
+        sql = f"""
+        SELECT time_bucket(CAST(:bucket AS interval), timestamp) AS timestamp,
+               LAST(last, timestamp) AS price
         FROM market_ticks
         WHERE symbol = :symbol
           AND timestamp BETWEEN :start AND :end
-        ORDER BY timestamp
+          {exchange_filter}
+        GROUP BY 1
+        ORDER BY 1
         """
         df = pd.read_sql(
-            sql, self.engine, params={"symbol": symbol, "start": start, "end": end},
+            text(sql), self.engine, params=params,
             index_col="timestamp", parse_dates=["timestamp"]
         )
         
-        # Resample to desired frequency and compute log returns
-        df = df.resample(window).last()
         returns = np.log(df["price"] / df["price"].shift(1)).rename("returns")
         return returns.dropna()
     
-    def _volatility(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 24, freq: str = "1H", **kwargs: Any) -> pd.Series:
+    def _volatility(
+        self,
+        symbol: str,
+        start: pd.Timestamp,
+        end: pd.Timestamp,
+        window: int = 24,
+        freq: str = "1h",
+        **kwargs: Any,
+    ) -> pd.Series:
         """Rolling volatility (standard deviation of returns)."""
         returns = self._returns(symbol, start, end, window=freq, **kwargs)
-        vol = returns.rolling(window=window).std() * np.sqrt(24 * 365)  # Annualized
+        periods_per_year = self._periods_per_year(freq)
+        vol = returns.rolling(window=window).std() * np.sqrt(periods_per_year)
         return vol.rename("volatility")
     
-    def _volume(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: str = "1H", **kwargs: Any) -> pd.Series:
+    def _volume(
+        self,
+        symbol: str,
+        start: pd.Timestamp,
+        end: pd.Timestamp,
+        window: str = "1h",
+        exchange: str | None = None,
+        **kwargs: Any,
+    ) -> pd.Series:
         """Trading volume."""
-        sql = """
-        SELECT timestamp, volume
+        params: dict[str, Any] = {
+            "symbol": symbol,
+            "start": start,
+            "end": end,
+            "bucket": self._bucket_interval(window),
+        }
+        exchange_filter = self._build_exchange_filter(exchange, params)
+        sql = f"""
+        SELECT time_bucket(CAST(:bucket AS interval), timestamp) AS timestamp,
+               SUM(volume) AS volume
         FROM market_ticks
         WHERE symbol = :symbol
           AND timestamp BETWEEN :start AND :end
-        ORDER BY timestamp
+          {exchange_filter}
+        GROUP BY 1
+        ORDER BY 1
         """
         df = pd.read_sql(
-            sql, self.engine, params={"symbol": symbol, "start": start, "end": end},
+            text(sql), self.engine, params=params,
             index_col="timestamp", parse_dates=["timestamp"]
         )
-        return df.resample(window)["volume"].sum().rename("volume")
+        return df["volume"].rename("volume")
     
-    def _vwap(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: str = "1H", **kwargs: Any) -> pd.Series:
+    def _vwap(
+        self,
+        symbol: str,
+        start: pd.Timestamp,
+        end: pd.Timestamp,
+        window: str = "1h",
+        exchange: str | None = None,
+        **kwargs: Any,
+    ) -> pd.Series:
         """Volume-weighted average price."""
-        sql = """
-        SELECT timestamp, last as price, volume
+        params: dict[str, Any] = {
+            "symbol": symbol,
+            "start": start,
+            "end": end,
+            "bucket": self._bucket_interval(window),
+        }
+        exchange_filter = self._build_exchange_filter(exchange, params)
+        sql = f"""
+        SELECT time_bucket(CAST(:bucket AS interval), timestamp) AS timestamp,
+               SUM(last * volume) / NULLIF(SUM(volume), 0) AS vwap
         FROM market_ticks
         WHERE symbol = :symbol
           AND timestamp BETWEEN :start AND :end
-        ORDER BY timestamp
+          {exchange_filter}
+        GROUP BY 1
+        ORDER BY 1
         """
         df = pd.read_sql(
-            sql, self.engine, params={"symbol": symbol, "start": start, "end": end},
+            text(sql), self.engine, params=params,
             index_col="timestamp", parse_dates=["timestamp"]
         )
-        
-        # Compute VWAP per window
-        df["pv"] = df["price"] * df["volume"]
-        vwap = df.resample(window).apply(
-            lambda x: (x["pv"].sum() / x["volume"].sum()) if x["volume"].sum() > 0 else np.nan
-        )
-        return vwap.rename("vwap")
+        return df["vwap"].rename("vwap")
     
-    def _bid_ask_spread(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: str = "1H", **kwargs: Any) -> pd.Series:
+    def _bid_ask_spread(
+        self,
+        symbol: str,
+        start: pd.Timestamp,
+        end: pd.Timestamp,
+        window: str = "1h",
+        exchange: str | None = None,
+        **kwargs: Any,
+    ) -> pd.Series:
         """Bid-ask spread (relative)."""
-        sql = """
+        params: dict[str, Any] = {"symbol": symbol, "start": start, "end": end}
+        exchange_filter = self._build_exchange_filter(exchange, params)
+        sql = f"""
         SELECT timestamp, bid, ask
         FROM market_ticks
         WHERE symbol = :symbol
           AND timestamp BETWEEN :start AND :end
           AND bid IS NOT NULL AND ask IS NOT NULL
+          {exchange_filter}
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"symbol": symbol, "start": start, "end": end},
+            text(sql), self.engine, params=params,
             index_col="timestamp", parse_dates=["timestamp"]
         )
         
@@ -156,19 +246,30 @@ class MarketFactorLibrary:
         df["spread"] = (df["ask"] - df["bid"]) / ((df["ask"] + df["bid"]) / 2)
         return df.resample(window)["spread"].mean().rename("bid_ask_spread")
     
-    def _order_flow_imbalance(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: str = "1H", **kwargs: Any) -> pd.Series:
+    def _order_flow_imbalance(
+        self,
+        symbol: str,
+        start: pd.Timestamp,
+        end: pd.Timestamp,
+        window: str = "1h",
+        exchange: str | None = None,
+        **kwargs: Any,
+    ) -> pd.Series:
         """Order flow imbalance from trade data."""
         # Requires trade-level data (aggressor side)
         # Placeholder - would need trades table with side info
-        sql = """
+        params: dict[str, Any] = {"symbol": symbol, "start": start, "end": end}
+        exchange_filter = self._build_exchange_filter(exchange, params)
+        sql = f"""
         SELECT timestamp, last as price, volume
         FROM market_ticks
         WHERE symbol = :symbol
           AND timestamp BETWEEN :start AND :end
+          {exchange_filter}
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"symbol": symbol, "start": start, "end": end},
+            text(sql), self.engine, params=params,
             index_col="timestamp", parse_dates=["timestamp"]
         )
         
@@ -183,16 +284,19 @@ class MarketFactorLibrary:
     def _realized_vol(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 288, freq: str = "5min", **kwargs: Any) -> pd.Series:
         """Realized volatility from high-frequency returns (5-min by default)."""
         returns = self._returns(symbol, start, end, window=freq, **kwargs)
-        rv = returns.rolling(window=window).apply(lambda x: np.sqrt(np.sum(x**2)) * np.sqrt(288 * 365))
+        periods_per_year = self._periods_per_year(freq)
+        rv = returns.rolling(window=window).apply(
+            lambda x: np.sqrt(np.sum(x**2)) * np.sqrt(periods_per_year / window)
+        )
         return rv.rename("realized_vol")
     
-    def _skew(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 24, freq: str = "1H", **kwargs: Any) -> pd.Series:
+    def _skew(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 24, freq: str = "1h", **kwargs: Any) -> pd.Series:
         """Rolling skewness of returns."""
         returns = self._returns(symbol, start, end, window=freq, **kwargs)
         skew = returns.rolling(window=window).skew()
         return skew.rename("skew")
     
-    def _kurtosis(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 24, freq: str = "1H", **kwargs: Any) -> pd.Series:
+    def _kurtosis(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 24, freq: str = "1h", **kwargs: Any) -> pd.Series:
         """Rolling kurtosis of returns."""
         returns = self._returns(symbol, start, end, window=freq, **kwargs)
         kurt = returns.rolling(window=window).kurt()

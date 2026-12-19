@@ -23,7 +23,8 @@ class TestCryptanalyticFactorLibrary:
     def crypto_lib(self):
         """Create factor library with mocked engine."""
         with patch('research_api.factors.cryptanalytic.create_engine') as mock_create_engine:
-            mock_engine = Mock()
+            from sqlalchemy.engine import Engine
+            mock_engine = Mock(spec=Engine)
             mock_create_engine.return_value = mock_engine
             lib = CryptanalyticFactorLibrary("postgresql://test")
             lib.engine = mock_engine
@@ -215,7 +216,8 @@ class TestFactorComputation:
         """Test that constant_trajectory computes confidence bands."""
         from research_api.factors.cryptanalytic import CryptanalyticFactorLibrary
         
-        mock_engine = Mock()
+        from sqlalchemy.engine import Engine
+        mock_engine = Mock(spec=Engine)
         with patch('research_api.factors.cryptanalytic.create_engine', return_value=mock_engine):
             lib = CryptanalyticFactorLibrary("postgresql://test")
             
@@ -236,7 +238,8 @@ class TestFactorComputation:
         """Test returns factor computation."""
         from research_api.factors.market import MarketFactorLibrary
         
-        mock_engine = Mock()
+        from sqlalchemy.engine import Engine
+        mock_engine = Mock(spec=Engine)
         with patch('research_api.factors.market.create_engine', return_value=mock_engine):
             lib = MarketFactorLibrary("postgresql://test")
             
@@ -260,7 +263,8 @@ class TestFactorComputation:
         """Test _realized_vol uses sqrt(periods_per_year / window) without inflation."""
         from research_api.factors.market import MarketFactorLibrary
 
-        mock_engine = Mock()
+        from sqlalchemy.engine import Engine
+        mock_engine = Mock(spec=Engine)
         with patch("research_api.factors.market.create_engine", return_value=mock_engine):
             lib = MarketFactorLibrary("postgresql://test")
             dates = pd.date_range("2026-01-01", periods=288, freq="5min", tz="UTC")
@@ -282,7 +286,8 @@ class TestFactorComputation:
         """Test _volatility defaults to 1h and derives periods_per_year dynamically."""
         from research_api.factors.market import MarketFactorLibrary
 
-        mock_engine = Mock()
+        from sqlalchemy.engine import Engine
+        mock_engine = Mock(spec=Engine)
         with patch("research_api.factors.market.create_engine", return_value=mock_engine):
             lib = MarketFactorLibrary("postgresql://test")
             dates = pd.date_range("2026-01-01", periods=48, freq="1h", tz="UTC")
@@ -304,7 +309,8 @@ class TestFactorComputation:
         """Test _max_drawdown uses exp(cumsum) for log returns."""
         from research_api.factors.risk import RiskFactorLibrary
 
-        mock_engine = Mock()
+        from sqlalchemy.engine import Engine
+        mock_engine = Mock(spec=Engine)
         with patch("research_api.factors.risk.create_engine", return_value=mock_engine):
             lib = RiskFactorLibrary("postgresql://test")
             dates = pd.date_range("2026-01-01", periods=4, freq="D", tz="UTC")
@@ -324,7 +330,8 @@ class TestFactorComputation:
         """Test _sortino uses sqrt(mean(min(excess, 0)^2))."""
         from research_api.factors.risk import RiskFactorLibrary
 
-        mock_engine = Mock()
+        from sqlalchemy.engine import Engine
+        mock_engine = Mock(spec=Engine)
         with patch("research_api.factors.risk.create_engine", return_value=mock_engine):
             lib = RiskFactorLibrary("postgresql://test")
             dates = pd.date_range("2026-01-01", periods=5, freq="D", tz="UTC")

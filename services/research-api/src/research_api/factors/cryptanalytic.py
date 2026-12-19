@@ -33,14 +33,17 @@ class CryptanalyticFactorLibrary:
     All factors return pandas Series/DataFrame with datetime index.
     """
     
-    def __init__(self, db_url: str):
+    def __init__(self, db_or_engine: Engine | str):
         """
         Initialize factor library with database connection.
         
         Args:
-            db_url: PostgreSQL/TimescaleDB connection URL
+            db_or_engine: PostgreSQL/TimescaleDB connection URL or SQLAlchemy Engine
         """
-        self.engine: Engine = create_engine(db_url, pool_pre_ping=True)
+        if isinstance(db_or_engine, Engine):
+            self.engine: Engine = db_or_engine
+        else:
+            self.engine: Engine = create_engine(db_or_engine, pool_pre_ping=True)
         self._factor_methods = {
             "break_prob_1y": self._break_prob_1y,
             "break_prob_5y": self._break_prob_5y,
@@ -107,7 +110,7 @@ class CryptanalyticFactorLibrary:
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"curve": curve, "start": start, "end": end},
+            text(sql), self.engine, params={"curve": curve, "start": start, "end": end},
             index_col="timestamp", parse_dates=["timestamp"]
         )
         return df["break_prob_1y"].rename("break_prob_1y")
@@ -122,7 +125,7 @@ class CryptanalyticFactorLibrary:
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"curve": curve, "start": start, "end": end},
+            text(sql), self.engine, params={"curve": curve, "start": start, "end": end},
             index_col="timestamp", parse_dates=["timestamp"]
         )
         return df["break_prob_5y"].rename("break_prob_5y")
@@ -138,7 +141,7 @@ class CryptanalyticFactorLibrary:
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"curve": curve, "start": start, "end": end},
+            text(sql), self.engine, params={"curve": curve, "start": start, "end": end},
             index_col="timestamp", parse_dates=["timestamp"]
         )
         return df["expected_constant"].rename("expected_constant")
@@ -153,7 +156,7 @@ class CryptanalyticFactorLibrary:
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"curve": curve, "start": start, "end": end},
+            text(sql), self.engine, params={"curve": curve, "start": start, "end": end},
             index_col="timestamp", parse_dates=["timestamp"]
         )
         return df["confidence"].rename("confidence")
@@ -168,7 +171,7 @@ class CryptanalyticFactorLibrary:
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"curve": curve, "start": start, "end": end},
+            text(sql), self.engine, params={"curve": curve, "start": start, "end": end},
             index_col="timestamp", parse_dates=["timestamp"]
         )
         return df.resample(window).size().rename("signal_count")
@@ -188,7 +191,7 @@ class CryptanalyticFactorLibrary:
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"curve": curve, "start": start, "end": end},
+            text(sql), self.engine, params={"curve": curve, "start": start, "end": end},
             index_col="timestamp", parse_dates=["timestamp"]
         )
         
@@ -203,17 +206,17 @@ class CryptanalyticFactorLibrary:
         """
         Signal quality metrics over time.
         
-        Returns DataFrame with columns: credibility, source_diversity, evidence_count
+        Returns DataFrame with columns: confidence, evidence_count
         """
         sql = """
-        SELECT timestamp, credibility, source_count, evidence_ids
+        SELECT timestamp, confidence, evidence_ids
         FROM signals
         WHERE curve = :curve
           AND timestamp BETWEEN :start AND :end
         ORDER BY timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, params={"curve": curve, "start": start, "end": end},
+            text(sql), self.engine, params={"curve": curve, "start": start, "end": end},
             index_col="timestamp", parse_dates=["timestamp"]
         )
         
@@ -222,9 +225,7 @@ class CryptanalyticFactorLibrary:
             lambda x: len(x) if isinstance(x, list) else 0
         )
         
-        return df[["credibility", "source_count", "evidence_count"]].rename(
-            columns={"credibility": "signal_credibility", "source_count": "source_diversity"}
-        )
+        return df[["confidence", "evidence_count"]]
     
     def _hidden_constant_estimate(
         self, 
@@ -266,7 +267,7 @@ class CryptanalyticFactorLibrary:
         ORDER BY s.timestamp
         """
         df = pd.read_sql(
-            sql, self.engine, 
+            text(sql), self.engine, 
             params={"curve": curve, "start": start, "end": end, "market_symbol": market_symbol},
             index_col="timestamp", parse_dates=["timestamp"]
         )

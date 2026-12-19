@@ -80,11 +80,6 @@ class DataAccessLayer:
         )
         self.minio_bucket = minio_bucket
         self._ensure_bucket_exists()
-        
-        # Kafka (lazy init)
-        self._kafka_bootstrap_servers = kafka_bootstrap_servers
-        self._kafka_producer = None
-        self._kafka_consumer = None
     
     def _ensure_bucket_exists(self) -> None:
         """Ensure default bucket exists."""
@@ -167,21 +162,21 @@ class DataAccessLayer:
         
         return df
     
-    def get_backtest_results(self, strategy_id: str) -> pd.DataFrame:
+    def get_backtest_results(self, strategy_name: str) -> pd.DataFrame:
         """Get backtest results for a strategy."""
         sql = """
         SELECT *
         FROM backtest_results
-        WHERE strategy_id = :strategy_id
+        WHERE strategy_name = :strategy_name
         ORDER BY created_at DESC
         """
-        return self.execute_query(sql, {"strategy_id": strategy_id})
+        return self.execute_query(sql, {"strategy_name": strategy_name})
     
-    def get_portfolio_weights(self, portfolio_id: str) -> pd.DataFrame:
-        """Get portfolio optimization weights."""
+    def get_portfolio_positions(self, portfolio_id: str) -> pd.DataFrame:
+        """Get portfolio positions."""
         sql = """
         SELECT *
-        FROM portfolio_weights
+        FROM portfolio_positions
         WHERE portfolio_id = :portfolio_id
         ORDER BY timestamp
         """
@@ -350,6 +345,14 @@ class DataAccessLayer:
         
         return self.upload_dataframe(df, object_name)
     
+    @staticmethod
+    def _parse_version_key(version: str) -> tuple:
+        """Parse version string into a comparable tuple for sorting."""
+        return tuple(
+            int(part) if part.isdigit() else part
+            for part in version.replace("-", ".").split(".")
+        )
+
     def load_dataset(
         self,
         name: str,
@@ -367,15 +370,10 @@ class DataAccessLayer:
         """
         if version == "latest":
             # Find latest version
-            objects = self.list_objects(prefix=f"datasets/{name}/")
-            versions = [
-                obj["name"].split("/")[-1].replace(".parquet", "").replace("v", "")
-                for obj in objects
-                if obj["name"].endswith(".parquet")
-            ]
+            versions = self.list_dataset_versions(name)
             if not versions:
                 raise ValueError(f"No versions found for dataset: {name}")
-            version = max(versions)
+            version = max(versions, key=self._parse_version_key)
         
         object_name = f"datasets/{name}/v{version}.parquet"
         return self.download_dataframe(object_name)
@@ -384,62 +382,12 @@ class DataAccessLayer:
         """List available versions for a dataset."""
         objects = self.list_objects(prefix=f"datasets/{name}/")
         versions = [
-            obj["name"].split("/")[-1].replace(".parquet", "").replace("v", "")
+            obj["name"].split("/")[-1].removesuffix(".parquet").removeprefix("v")
             for obj in objects
             if obj["name"].endswith(".parquet")
         ]
-        return sorted(versions)
-    
-    # --- Kafka methods (lazy init) ---
-    
-    def get_kafka_producer(self):
-        """Get or create Kafka producer."""
-        if self._kafka_producer is None and self._kafka_bootstrap_servers:
-            from kafka import KafkaProducer
-            import json
-            
-            self._kafka_producer = KafkaProducer(
-                bootstrap_servers=self._kafka_bootstrap_servers,
-                value_serializer=lambda v: json.dumps(v).encode("utf-8"),
-                key_serializer=lambda k: k.encode("utf-8") if k else None,
-                acks="all",
-                retries=3,
-            )
-        return self._kafka_producer
-    
-    def get_kafka_consumer(
-        self,
-        topics: list[str],
-        group_id: str,
-        auto_offset_reset: str = "latest",
-    ):
-        """Get or create Kafka consumer."""
-        if self._kafka_consumer is None and self._kafka_bootstrap_servers:
-            from kafka import KafkaConsumer
-            import json
-            
-            self._kafka_consumer = KafkaConsumer(
-                *topics,
-                bootstrap_servers=self._kafka_bootstrap_servers,
-                group_id=group_id,
-                auto_offset_reset=auto_offset_reset,
-                value_deserializer=lambda m: json.loads(m.decode("utf-8")),
-                key_deserializer=lambda k: k.decode("utf-8") if k else None,
-                enable_auto_commit=True,
-            )
-        return self._kafka_consumer
-    
-    def send_signal(self, signal: dict[str, Any], topic: str = "signals.v1") -> None:
-        """Send signal to Kafka."""
-        producer = self.get_kafka_producer()
-        if producer:
-            producer.send(topic, value=signal, key=signal.get("curve"))
-            producer.flush()
+        return sorted(versions, key=self._parse_version_key)
     
     def close(self) -> None:
         """Close all connections."""
         self.engine.dispose()
-        if self._kafka_producer:
-            self._kafka_producer.close()
-        if self._kafka_consumer:
-            self._kafka_consumer.close()
