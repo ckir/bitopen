@@ -15,7 +15,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: minio-init
-          image: minio/mc:RELEASE.2024-01-16T16-06-34Z
+          image: pgsty/mc:RELEASE.2026-12-16T00-00-00Z
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
