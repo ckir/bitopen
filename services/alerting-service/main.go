@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,13 +17,18 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/spf13/viper"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	"google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/crypto-risk/alerting-service/internal/config"
+	alertgrpc "github.com/crypto-risk/alerting-service/internal/grpc"
 	"github.com/crypto-risk/alerting-service/internal/kafka"
 	"github.com/crypto-risk/alerting-service/internal/models"
 	"github.com/crypto-risk/alerting-service/internal/notifiers"
 	"github.com/crypto-risk/alerting-service/internal/rules"
 	"github.com/crypto-risk/alerting-service/internal/store"
+	cryptoriskv1 "github.com/crypto-risk/proto/crypto_risk/v1"
 )
 
 var (
@@ -114,8 +120,9 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Optional alert store
+	// Optional alert store and rule store
 	var alertStore *store.AlertStore
+	var ruleStore *store.RuleStore
 	if cfg.Database.URL != "" {
 		alertStore, err = store.NewAlertStore(ctx, cfg.Database.URL)
 		if err != nil {
@@ -124,6 +131,14 @@ func main() {
 		}
 		defer alertStore.Close()
 		logger.Info("Connected to alert store")
+
+		ruleStore, err = store.NewRuleStore(ctx, cfg.Database.URL)
+		if err != nil {
+			logger.Error("Failed to connect to rule store", "error", err)
+			os.Exit(1)
+		}
+		defer ruleStore.Close()
+		logger.Info("Connected to rule store")
 	}
 
 	// Create Kafka producers for alerts.v1 and signals.dlq.v1
@@ -185,6 +200,25 @@ func main() {
 		}
 	}()
 
+	// Start gRPC server on :50051
+	grpcLis, err := net.Listen("tcp", ":50051")
+	if err != nil {
+		logger.Error("Failed to listen on gRPC port", "addr", ":50051", "error", err)
+		os.Exit(1)
+	}
+	grpcSrv := grpc.NewServer()
+	cryptoriskv1.RegisterAlertRuleServiceServer(grpcSrv, alertgrpc.NewServer(ruleEngine, ruleStore, logger))
+	healthSrv := health.NewServer()
+	healthSrv.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
+	grpc_health_v1.RegisterHealthServer(grpcSrv, healthSrv)
+
+	go func() {
+		logger.Info("Starting gRPC server", "addr", ":50051")
+		if err := grpcSrv.Serve(grpcLis); err != nil {
+			logger.Error("gRPC server failed", "error", err)
+		}
+	}()
+
 	// Handle shutdown signals
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
@@ -201,6 +235,8 @@ func main() {
 		logger.Error("Consumer error", "error", err)
 		os.Exit(1)
 	}
+
+	grpcSrv.GracefulStop()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
