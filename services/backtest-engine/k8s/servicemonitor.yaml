@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backtest-engine
+  namespace: crypto-risk
+  labels:
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: backtest-engine
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+  namespaceSelector:
+    matchNames:
+      - crypto-risk
