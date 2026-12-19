@@ -1,0 +1,20 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: research-api
+  namespace: crypto-risk
+  labels:
+    app: research-api
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: research-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+  namespaceSelector:
+    matchNames:
+      - crypto-risk

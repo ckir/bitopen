@@ -1,0 +1,143 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: research-api
+  namespace: crypto-risk
+  labels:
+    app: research-api
+    component: research
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: research-api
+  template:
+    metadata:
+      labels:
+        app: research-api
+        component: research
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8888"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: research-api
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+      containers:
+        - name: research-api
+          image: crypto-risk/research-api:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8888
+              name: http
+            - containerPort: 8889
+              name: kernel
+          env:
+            - name: PYTHONPATH
+              value: "/app/src"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: crypto-risk-secrets
+                  key: database-url
+            - name: MINIO_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: crypto-risk-config
+                  key: minio-endpoint
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: crypto-risk-secrets
+                  key: minio-access-key
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: crypto-risk-secrets
+                  key: minio-secret-key
+            - name: MINIO_BUCKET
+              value: "research"
+            - name: MLFLOW_TRACKING_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: crypto-risk-config
+                  key: mlflow-tracking-uri
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: crypto-risk-config
+                  key: kafka-brokers
+            - name: KERNEL_GATEWAY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: crypto-risk-secrets
+                  key: kernel-gateway-token
+            - name: PRESPAWN_COUNT
+              value: "2"
+            - name: SEED_NOTEBOOK
+              value: "/home/jovyan/notebooks/welcome.ipynb"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2000m"
+              memory: "4Gi"
+          livenessProbe:
+            httpGet:
+              path: /api/kernels
+              port: 8888
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/kernels
+              port: 8888
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: notebooks
+              mountPath: /home/jovyan/notebooks
+      volumes:
+        - name: notebooks
+          emptyDir: {}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - research-api
+                topologyKey: kubernetes.io/hostname
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: research-api
+  namespace: crypto-risk
+  labels:
+    app: research-api
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8888
+      targetPort: 8888
+      protocol: TCP
+      name: http
+    - port: 8889
+      targetPort: 8889
+      protocol: TCP
+      name: kernel
+  selector:
+    app: research-api
