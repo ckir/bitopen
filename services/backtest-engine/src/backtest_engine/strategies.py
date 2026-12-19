@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Optional, List
+from typing import Any, Optional, List
 from dataclasses import dataclass
 
 from .data import Signal, MarketData, Order, OrderSide, OrderType, ClaimType

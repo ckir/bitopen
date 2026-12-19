@@ -21,7 +21,7 @@ run_check() {
     fi
 
     echo "[RUN]  ${name}..."
-    if "$@"; then
+    if "${bin}" "$@"; then
         echo "[PASS] ${name}"
         PASSED+=("${name}")
     else
