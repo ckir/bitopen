@@ -32,7 +32,7 @@ def wait_for_minio(endpoint_url, access_key, secret_key, max_retries=30):
     raise Exception("MinIO did not become ready in time")
 
 
-def create_bucket(s3, bucket_name, public_read=False):
+def create_bucket(s3, bucket_name):
     """Create a bucket if it doesn't exist."""
     try:
         s3.head_bucket(Bucket=bucket_name)
@@ -41,22 +41,6 @@ def create_bucket(s3, bucket_name, public_read=False):
         if e.response['Error']['Code'] == '404':
             s3.create_bucket(Bucket=bucket_name)
             print(f"Created bucket: {bucket_name}")
-            
-            if public_read:
-                policy = {
-                    "Version": "2012-10-17",
-                    "Statement": [
-                        {
-                            "Effect": "Allow",
-                            "Principal": "*",
-                            "Action": ["s3:GetObject"],
-                            "Resource": [f"arn:aws:s3:::{bucket_name}/*"]
-                        }
-                    ]
-                }
-                import json
-                s3.put_bucket_policy(Bucket=bucket_name, Policy=json.dumps(policy))
-                print(f"Set public read policy for bucket: {bucket_name}")
         else:
             raise
 
@@ -89,19 +73,19 @@ def main():
     
     s3 = wait_for_minio(endpoint_url, access_key, secret_key)
     
-    # Define buckets
+    # Define buckets (all private, no anonymous public access)
     buckets = [
-        ('cryptanalytic-preprints', True),
-        ('signals', True),
-        ('market-data', False),
-        ('backtest-results', False),
-        ('model-artifacts', False),
-        ('derivative-pricing', False),
-        ('portfolio-data', False),
+        'cryptanalytic-preprints',
+        'signals',
+        'market-data',
+        'backtest-results',
+        'model-artifacts',
+        'derivative-pricing',
+        'portfolio-data',
     ]
     
-    for bucket_name, public_read in buckets:
-        create_bucket(s3, bucket_name, public_read)
+    for bucket_name in buckets:
+        create_bucket(s3, bucket_name)
     
     # Set lifecycle policies
     set_lifecycle(s3, 'market-data', 90, 'ExpireOldMarketData')

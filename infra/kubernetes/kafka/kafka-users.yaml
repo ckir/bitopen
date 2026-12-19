@@ -1,0 +1,210 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  name: ingestion-service
+  labels:
+    strimzi.io/cluster: crypto-risk-kafka
+  namespace: crypto-risk
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: cryptanalytic.events.v1
+          patternType: literal
+        operations:
+          - Write
+          - Describe
+          - Create
+      - resource:
+          type: topic
+          name: cryptanalytic.events.dlq.v1
+          patternType: literal
+        operations:
+          - Write
+          - Describe
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  name: signal-engine
+  labels:
+    strimzi.io/cluster: crypto-risk-kafka
+  namespace: crypto-risk
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: cryptanalytic.events.v1
+          patternType: literal
+        operations:
+          - Read
+          - Describe
+      - resource:
+          type: topic
+          name: market.ticks.v1
+          patternType: literal
+        operations:
+          - Read
+          - Describe
+      - resource:
+          type: topic
+          name: signal_engine.commands.v1
+          patternType: literal
+        operations:
+          - Read
+          - Describe
+      - resource:
+          type: topic
+          name: signals.v1
+          patternType: literal
+        operations:
+          - Write
+          - Describe
+      - resource:
+          type: topic
+          name: signals.dlq.v1
+          patternType: literal
+        operations:
+          - Write
+          - Describe
+      - resource:
+          type: group
+          name: signal-engine
+          patternType: literal
+        operations:
+          - Read
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  name: alerting-service
+  labels:
+    strimzi.io/cluster: crypto-risk-kafka
+  namespace: crypto-risk
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: signals.v1
+          patternType: literal
+        operations:
+          - Read
+          - Describe
+      - resource:
+          type: topic
+          name: alerts.v1
+          patternType: literal
+        operations:
+          - Write
+          - Describe
+      - resource:
+          type: group
+          name: alerting-service
+          patternType: literal
+        operations:
+          - Read
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  name: market-data-service
+  labels:
+    strimzi.io/cluster: crypto-risk-kafka
+  namespace: crypto-risk
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: market.ticks.v1
+          patternType: literal
+        operations:
+          - Write
+          - Describe
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  name: api-gateway
+  labels:
+    strimzi.io/cluster: crypto-risk-kafka
+  namespace: crypto-risk
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      - resource:
+          type: topic
+          name: signals.v1
+          patternType: literal
+        operations:
+          - Read
+          - Describe
+      - resource:
+          type: topic
+          name: alerts.v1
+          patternType: literal
+        operations:
+          - Read
+          - Describe
+      - resource:
+          type: topic
+          name: market.ticks.v1
+          patternType: literal
+        operations:
+          - Read
+          - Describe
+      - resource:
+          type: topic
+          name: backtest.jobs.v1
+          patternType: literal
+        operations:
+          - Read
+          - Write
+          - Describe
+      - resource:
+          type: topic
+          name: portfolio.orders.v1
+          patternType: literal
+        operations:
+          - Read
+          - Write
+          - Describe
+      - resource:
+          type: topic
+          name: derivative.pricing.v1
+          patternType: literal
+        operations:
+          - Read
+          - Write
+          - Describe
+      - resource:
+          type: topic
+          name: signal_engine.commands.v1
+          patternType: literal
+        operations:
+          - Write
+          - Describe
+      - resource:
+          type: group
+          name: api-gateway
+          patternType: literal
+        operations:
+          - Read
