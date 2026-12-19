@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>bitopen — Cryptographic Risk Platform</title>
+  <meta name="description" content="Monitors ECDLP cryptanalytic progress, quantifies break risk for secp256k1/P-256, and provides institutional-grade trading signals, hedging, derivative pricing, and research.">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./script.js" defer></script>
+</head>
+<body>
+  <nav class="site-nav" aria-label="Main Navigation">
+    <div class="nav-wrap">
+      <a class="nav-brand" href="./">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>bitopen</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="#pipeline">Pipeline</a></li>
+        <li><a href="#services">Services</a></li>
+        <li><a href="#quickstart">Quick Start</a></li>
+        <li><a href="https://github.com/ckir/bitopen">GitHub</a></li>
+      </ul>
+      <a class="cta nav-cta" href="#quickstart">Get Started</a>
+    </div>
+  </nav>
+
+  <header class="hero" id="pipeline">
+    <div class="wrap">
+      <span class="hero-badge">Polyglot Microservices · Protobuf + gRPC + Kafka + TimescaleDB</span>
+      <h1>Cryptographic risk, quantified in real time.</h1>
+      <p class="subline">Monitors ECDLP cryptanalytic progress across arXiv, ePrint, NIST, and GitHub; updates break probabilities for secp256k1 and P-256; and powers institutional hedging, derivative pricing, and backtesting.</p>
+
+      <ol class="stages" aria-label="Platform pipeline stages">
+        <li class="driver"><span class="stage">Ingestion</span><span class="role">Rust</span><code>SimHash + Proto</code></li>
+        <li class="peer"><span class="stage">Signal Engine</span><span class="role">Python</span><code>Log-odds Bayesian</code></li>
+        <li class="driver"><span class="stage">Alerting</span><span class="role">Go</span><code>CEL · 5 channels</code></li>
+        <li class="peer"><span class="stage">Backtest</span><span class="role">Python + Ray</span><code>No lookahead</code></li>
+        <li class="driver"><span class="stage">Portfolio &amp; Pricing</span><span class="role">Rust + CVXPY</span><code>CVaR · Cat Bonds</code></li>
+        <li class="peer"><span class="stage">API Gateway</span><span class="role">TypeScript</span><code>GraphQL · REST · WS</code></li>
+      </ol>
+      <p class="legend">Orange marks real-time ingestion, alerting, and risk/pricing kernels; blue marks inference, backtesting, and API serving.</p>
+
+      <div class="hero-actions">
+        <a class="cta" href="#quickstart">Quick Start</a>
+        <a class="cta-secondary" href="https://github.com/ckir/bitopen">View on GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="demo" aria-label="Pipeline & API Preview">
+      <div class="demo-window">
+        <div class="demo-header">
+          <span class="demo-dot red"></span>
+          <span class="demo-dot yellow"></span>
+          <span class="demo-dot green"></span>
+          <span class="demo-title">bitopen — cryptanalytic.events.v1 → signals.v1 → api-gateway</span>
+        </div>
+        <div class="demo-grid">
+          <div class="demo-pane driver-pane">
+            <span class="pane-title">Event Pipeline (Rust → Python → Go)</span>
+            <code>[ingestion] eprint: L_q[1/2, 2.0] secp256k1 (UUIDv5)</code><br>
+            <code>[kafka]     produced CryptanalyticEvent -&gt; cryptanalytic.events.v1</code><br>
+            <code>[signal]    secp256k1 log-odds posterior: 1Y=0.142, conf=0.89</code><br>
+            <code>[alerting]  CEL rule 'constant_drop_critical' -&gt; Slack + Webhook</code>
+          </div>
+          <div class="demo-pane peer-pane">
+            <span class="pane-title">API Gateway (GraphQL / REST / WebSocket)</span>
+            <code>$ curl -H "Authorization: Bearer $JWT" \</code><br>
+            <code>  http://localhost:8080/signals/latest?curve=secp256k1</code><br>
+            <code>{"curve":"secp256k1","breakProb1y":0.142,"confidence":0.89}</code><br>
+            <code>[ws] subscription signalUpdates -&gt; pushed in 18ms</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="services">
+      <h2>9 Polyglot Microservices</h2>
+      <ul class="cards">
+        <li class="card driver">
+          <span class="tag">Rust · :9090</span>
+          <h3>Ingestion Service</h3>
+          <p>Concurrent polling of arXiv, IACR ePrint, NIST, GitHub, and Twitter/X with Hamming-distance SimHash deduplication and idempotent Protobuf Kafka publishing.</p>
+        </li>
+        <li class="card peer">
+          <span class="tag">Python · :50051 / :9090</span>
+          <h3>Signal Engine</h3>
+          <p>Credibility-weighted heuristic scoring and log-odds Bayesian updating with 180-day decay, atomic TimescaleDB persistence, and gRPC query service.</p>
+        </li>
+        <li class="card driver">
+          <span class="tag">Go · :50051 / :9090</span>
+          <h3>Alerting &amp; Market Data</h3>
+          <p>CEL rule engine with Slack, Email, PagerDuty, Telegram, and SSRF-hardened Webhooks; Exchange WebSocket ingestion with <code>pgx.CopyFrom</code> into TimescaleDB.</p>
+        </li>
+        <li class="card peer">
+          <span class="tag">Python + Rust · :50051</span>
+          <h3>Backtest, Portfolio &amp; Pricer</h3>
+          <p>Point-in-time Ray backtesting, CVaR optimization with downside crypto-beta constraints, and PyO3-accelerated catastrophe bond, digital option, and variance swap pricing.</p>
+        </li>
+        <li class="card driver">
+          <span class="tag">TypeScript · :8080</span>
+          <h3>API Gateway</h3>
+          <p>Apollo Server v5 GraphQL, WebSocket subscriptions, and OpenAPI REST routes with HS256 JWT AuthN, RBAC, depth limits, and atomic Redis Lua rate limiting.</p>
+        </li>
+        <li class="card peer">
+          <span class="tag">Python · :8888</span>
+          <h3>Research API</h3>
+          <p>Token-authenticated Jupyter Kernel Gateway, TimescaleDB <code>time_bucket</code> factor library, and HMAC-verified MLflow model registry.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section id="quickstart">
+      <h2>Quick Start</h2>
+      <ul class="commands">
+        <li>
+          <code>git clone https://github.com/ckir/bitopen.git &amp;&amp; cd bitopen</code>
+          <small>Clone repository</small>
+          <button class="copy-btn" data-copy="git clone https://github.com/ckir/bitopen.git && cd bitopen">Copy</button>
+        </li>
+        <li>
+          <code>cp .env.example .env &amp;&amp; docker compose up -d --wait</code>
+          <small>Start TimescaleDB, Kafka, Redis, MinIO, and all 9 services</small>
+          <button class="copy-btn" data-copy="cp .env.example .env && docker compose up -d --wait">Copy</button>
+        </li>
+        <li>
+          <code>make verify</code>
+          <small>Run Python, Rust, Go, and TypeScript test suites</small>
+          <button class="copy-btn" data-copy="make verify">Copy</button>
+        </li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <p class="fine">bitopen — Cryptographic Risk Platform</p>
+      <p class="fine"><a href="https://github.com/ckir/bitopen">github.com/ckir/bitopen</a></p>
+    </div>
+  </footer>
+</body>
+</html>
