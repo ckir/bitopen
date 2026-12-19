@@ -39,7 +39,7 @@ metadata:
   labels:
     app: redis-cluster
 spec:
-  serviceName: redis-cluster
+  serviceName: redis-cluster-headless
   replicas: 6
   selector:
     matchLabels:
@@ -75,6 +75,11 @@ spec:
                 secretKeyRef:
                   name: redis-credentials
                   key: REDIS_PASSWORD
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: redis-credentials
+                  key: REDIS_PASSWORD
           volumeMounts:
             - name: redis-config
               mountPath: /etc/redis
@@ -89,12 +94,12 @@ spec:
               cpu: "1"
           readinessProbe:
             exec:
-              command: ["redis-cli", "-a", "$(REDIS_PASSWORD)", "ping"]
+              command: ["redis-cli", "ping"]
             initialDelaySeconds: 10
             periodSeconds: 5
           livenessProbe:
             exec:
-              command: ["redis-cli", "-a", "$(REDIS_PASSWORD)", "ping"]
+              command: ["redis-cli", "ping"]
             initialDelaySeconds: 30
             periodSeconds: 10
         - name: redis-exporter
@@ -102,13 +107,13 @@ spec:
           ports:
             - containerPort: 9121
           env:
-            - name: REDIS_ADDR
-              value: "redis://:$(REDIS_PASSWORD)@localhost:6379"
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: redis-credentials
                   key: REDIS_PASSWORD
+            - name: REDIS_ADDR
+              value: "redis://:$(REDIS_PASSWORD)@localhost:6379"
           resources:
             requests:
               memory: "50Mi"
@@ -195,6 +200,11 @@ spec:
               redis-cli -a "$REDIS_PASSWORD" --cluster create $NODES --cluster-replicas 1 --cluster-yes
           env:
             - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-credentials
+                  key: REDIS_PASSWORD
+            - name: REDISCLI_AUTH
               valueFrom:
                 secretKeyRef:
                   name: redis-credentials

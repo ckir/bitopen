@@ -1,0 +1,40 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - network-policy.yaml
+  - service-accounts.yaml
+  - configmap.yaml
+  - db-migrate-job.yaml
+  - ../kafka/kafka-cluster.yaml
+  - ../kafka/kafka-topics.yaml
+  - ../timescaledb/timescaledb-service.yaml
+  - ../timescaledb/timescaledb-statefulset.yaml
+  - ../redis/redis-cluster.yaml
+  - ../minio/minio-statefulset.yaml
+  - ../monitoring/prometheus.yaml
+  - ../monitoring/grafana.yaml
+  - ../monitoring/tempo.yaml
+  - ../monitoring/loki.yaml
+  - ../istio/gateway.yaml
+  - ../istio/virtual-services.yaml
+  - ../../../services/alerting-service/k8s/deployment.yaml
+  - ../../../services/api-gateway/k8s/deployment.yaml
+  - ../../../services/backtest-engine/k8s/deployment.yaml
+  - ../../../services/backtest-engine/k8s/service.yaml
+  - ../../../services/derivative-pricer/k8s/deployment.yaml
+  - ../../../services/ingestion-service/k8s/deployment.yaml
+  - ../../../services/ingestion-service/k8s/service.yaml
+  - ../../../services/market-data-service/k8s/deployment.yaml
+  - ../../../services/portfolio-optimizer/k8s/deployment.yaml
+  - ../../../services/research-api/k8s/deployment.yaml
+  - ../../../services/signal-engine/k8s/deployment.yaml
+
+configMapGenerator:
+  - name: db-migrations
+    namespace: data
+    files:
+      - ../../../db/migrations/0001_init.sql
+      - ../../../db/migrations/0002_signals_metadata_posteriors.sql
+      - ../../../db/migrations/0003_alert_rules_backtest_jobs.sql

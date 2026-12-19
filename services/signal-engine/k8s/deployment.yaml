@@ -37,7 +37,7 @@ spec:
               name: metrics
           env:
             - name: KAFKA_BOOTSTRAP_SERVERS
-              value: "kafka-cluster-kafka-brokers:9092"
+              value: "crypto-risk-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093"
             - name: KAFKA_INPUT_TOPIC
               value: "cryptanalytic.events.v1"
             - name: KAFKA_OUTPUT_TOPIC

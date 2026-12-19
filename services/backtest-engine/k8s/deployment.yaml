@@ -40,7 +40,7 @@ spec:
                   name: crypto-risk-secrets
                   key: timescaledb-url
             - name: KAFKA_BROKERS
-              value: "kafka-cluster:9092"
+              value: "crypto-risk-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093"
             - name: MARKET_DATA_GRPC_HOST
               value: "market-data-service"
             - name: MARKET_DATA_GRPC_PORT

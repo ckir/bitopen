@@ -37,7 +37,7 @@ spec:
               name: metrics
           env:
             - name: KAFKA_BROKERS
-              value: "kafka-cluster-kafka-brokers:9092"
+              value: "crypto-risk-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093"
             - name: KAFKA_TOPIC
               value: "signals.v1"
             - name: KAFKA_GROUP_ID

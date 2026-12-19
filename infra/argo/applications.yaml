@@ -8,9 +8,9 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-org/crypto-risk-platform.git
+    repoURL: https://github.com/bitopen/crypto-risk-platform.git
     targetRevision: HEAD
-    path: infra/kubernetes
+    path: infra/kubernetes/overlays/prod
   destination:
     server: https://kubernetes.default.svc
     namespace: crypto-risk
@@ -40,7 +40,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-org/crypto-risk-platform.git
+    repoURL: https://github.com/bitopen/crypto-risk-platform.git
     targetRevision: HEAD
     path: infra/kubernetes/base
   destination:
@@ -63,7 +63,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-org/crypto-risk-platform.git
+    repoURL: https://github.com/bitopen/crypto-risk-platform.git
     targetRevision: HEAD
     path: infra/kubernetes/kafka
   destination:
@@ -86,7 +86,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-org/crypto-risk-platform.git
+    repoURL: https://github.com/bitopen/crypto-risk-platform.git
     targetRevision: HEAD
     path: infra/kubernetes/data
   destination:
@@ -109,7 +109,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-org/crypto-risk-platform.git
+    repoURL: https://github.com/bitopen/crypto-risk-platform.git
     targetRevision: HEAD
     path: infra/kubernetes/istio
   destination:
@@ -132,7 +132,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-org/crypto-risk-platform.git
+    repoURL: https://github.com/bitopen/crypto-risk-platform.git
     targetRevision: HEAD
     path: infra/kubernetes/monitoring
   destination:
@@ -155,7 +155,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/your-org/crypto-risk-platform.git
+    repoURL: https://github.com/bitopen/crypto-risk-platform.git
     targetRevision: HEAD
     path: services
   destination:

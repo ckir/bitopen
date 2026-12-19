@@ -96,22 +96,16 @@ spec:
               memory: "4Gi"
           livenessProbe:
             httpGet:
-              path: /api/kernels
+              path: /health
               port: 8888
-              httpHeaders:
-                - name: Authorization
-                  value: "token $(KERNEL_GATEWAY_TOKEN)"
             initialDelaySeconds: 30
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /api/kernels
+              path: /ready
               port: 8888
-              httpHeaders:
-                - name: Authorization
-                  value: "token $(KERNEL_GATEWAY_TOKEN)"
             initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 5

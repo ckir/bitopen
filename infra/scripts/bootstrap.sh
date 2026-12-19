@@ -153,8 +153,7 @@ install_argocd() {
     
     "$HELM" upgrade --install argocd argo/argo-cd \
         --namespace argocd \
-        --set server.service.type=LoadBalancer \
-        --set configs.params."server\.insecure"=true \
+        --set server.service.type=ClusterIP \
         --wait --timeout 10m
     
     log_success "ArgoCD installed"

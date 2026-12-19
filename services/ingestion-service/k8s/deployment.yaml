@@ -35,7 +35,7 @@ spec:
             - name: CONFIG_PATH
               value: "/config"
             - name: KAFKA_BROKERS
-              value: "crypto-risk-kafka-kafka-brokers.crypto-risk.svc.cluster.local:9092"
+              value: "crypto-risk-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093"
           resources:
             requests:
               memory: "512Mi"
