@@ -11,7 +11,8 @@ from pydantic import Field
 class BacktestConfig:
     """Configuration for a backtest run"""
     initial_cash: float = 1_000_000
-    commission_bps: float = 1.0  # 1 basis point
+    commission_bps: float = 10.0  # 10 basis points (spot)
+    options_commission_bps: float = 50.0  # 50 basis points (options)
     slippage_bps: float = 0.5    # 0.5 basis points
     max_position_size: float = 0.2  # 20% max position
     lookback_days: int = 252

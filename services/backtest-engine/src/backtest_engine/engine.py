@@ -67,7 +67,8 @@ class BacktestEngine:
         strategy: Strategy,
         start: datetime,
         end: datetime,
-        initial_cash: Optional[float] = None
+        initial_cash: Optional[float] = None,
+        end_inclusive: bool = True,
     ) -> BacktestResult:
         """
         Run backtest for a strategy over a date range.
@@ -89,16 +90,16 @@ class BacktestEngine:
         )
         
         # Record initial equity
-        portfolio.equity_curve.append((start, portfolio.total_value))
+        portfolio.equity_curve.append((start, portfolio.total_value()))
         
         # Reset strategy
         strategy.reset()
         
         # Get all signals in range
-        signals = self.data_provider.signals.get_range(start, end)
+        signals = self.data_provider.signals.get_range(start, end, end_inclusive=end_inclusive)
         
         if not signals:
-            raise ValueError(f"No signals found in range {start} to {end}")
+            return self._compute_results(strategy.name, start, end, portfolio)
         
         # Process each signal chronologically
         for signal in signals:
@@ -112,6 +113,11 @@ class BacktestEngine:
             
             if market_snapshot.empty:
                 continue
+
+            if market_snapshot.index.max() > signal.timestamp:
+                raise LookaheadBiasError(
+                    f"Market snapshot timestamp {market_snapshot.index.max()} > signal timestamp {signal.timestamp}"
+                )
             
             # Get latest market data for signal's primary symbol
             # Default to BTC-USD for crypto signals
@@ -134,7 +140,7 @@ class BacktestEngine:
             )
             
             # Check for lookahead bias - ensure market_data.timestamp <= signal.timestamp
-            if market_data.timestamp > signal.timestamp + timedelta(minutes=1):
+            if market_data.timestamp > signal.timestamp:
                 raise LookaheadBiasError(
                     f"Market data timestamp {market_data.timestamp} > signal timestamp {signal.timestamp}"
                 )
@@ -158,7 +164,7 @@ class BacktestEngine:
                 portfolio.mark_to_market(prices)
             
             # Record equity on every signal (not just when trades happen)
-            portfolio.equity_curve.append((signal.timestamp, portfolio.total_value))
+            portfolio.equity_curve.append((signal.timestamp, portfolio.total_value(prices)))
         
         # Compute final metrics
         return self._compute_results(strategy.name, start, end, portfolio)
@@ -186,7 +192,7 @@ class BacktestEngine:
 
     def _validate_order(self, order: Order, signal: Signal):
         """Validate order doesn't contain lookahead bias"""
-        if order.timestamp and order.timestamp > signal.timestamp + timedelta(minutes=1):
+        if order.timestamp and order.timestamp > signal.timestamp:
             raise LookaheadBiasError(
                 f"Order timestamp {order.timestamp} > signal timestamp {signal.timestamp}"
             )

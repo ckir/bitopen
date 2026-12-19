@@ -18,6 +18,7 @@ class BacktestShardConfig:
     start: datetime
     end: datetime
     config: BacktestConfig
+    end_inclusive: bool = True
 
 
 @ray.remote
@@ -50,7 +51,12 @@ def run_backtest_shard(shard_config: BacktestShardConfig) -> BacktestResult:
     strategy = strategy_class(**shard_config.strategy_params)
     engine = BacktestEngine(shard_config.config)
     
-    return engine.run(strategy, shard_config.start, shard_config.end)
+    return engine.run(
+        strategy,
+        shard_config.start,
+        shard_config.end,
+        end_inclusive=shard_config.end_inclusive,
+    )
 
 
 def run_distributed_backtest(
@@ -59,7 +65,8 @@ def run_distributed_backtest(
     end: datetime,
     config: Optional[BacktestConfig] = None,
     n_shards: int = 10,
-    ray_address: Optional[str] = None
+    ray_address: Optional[str] = None,
+    manage_ray: Optional[bool] = None,
 ) -> List[BacktestResult]:
     """
     Run multiple backtests in parallel using Ray.
@@ -75,11 +82,13 @@ def run_distributed_backtest(
     Returns:
         List of BacktestResult for each strategy
     """
-    # Initialize Ray
-    if ray_address:
-        ray.init(address=ray_address, ignore_reinit_error=True)
-    else:
-        ray.init(ignore_reinit_error=True)
+    if manage_ray is None:
+        manage_ray = not ray.is_initialized()
+    if manage_ray:
+        if ray_address:
+            ray.init(address=ray_address, ignore_reinit_error=True)
+        else:
+            ray.init(ignore_reinit_error=True)
     
     try:
         config = config or BacktestConfig()
@@ -100,7 +109,8 @@ def run_distributed_backtest(
                         strategy_params=strat_cfg.get("params", {}),
                         start=shard_start,
                         end=shard_end,
-                        config=config
+                        config=config,
+                        end_inclusive=(shard_idx == n_shards - 1),
                     ))
         else:
             # Single shard per strategy
@@ -122,7 +132,8 @@ def run_distributed_backtest(
         return results
         
     finally:
-        ray.shutdown()
+        if manage_ray:
+            ray.shutdown()
 
 
 class DistributedBacktestEngine:
@@ -160,7 +171,8 @@ class DistributedBacktestEngine:
             end=end,
             config=config,
             n_shards=n_shards,
-            ray_address=self.ray_address
+            ray_address=self.ray_address,
+            manage_ray=False,
         )
         
         # Map results back to strategy names
@@ -184,12 +196,17 @@ class DistributedBacktestEngine:
         if len(shard_results) == 1:
             return shard_results[0]
         
-        # Combine equity curves
+        # Compound equity curves across shards
         all_equity = []
         all_trades = []
+        base_cash = shard_results[0].initial_cash
+        scale = 1.0
         for r in shard_results:
-            all_equity.extend(r.equity_curve)
+            factor = scale * (base_cash / r.initial_cash) if r.initial_cash else scale
+            for ts, val in r.equity_curve:
+                all_equity.append((ts, val * factor))
             all_trades.extend(r.trades)
+            scale *= (1.0 + r.total_return)
         
         # Sort by timestamp
         all_equity.sort(key=lambda x: x[0])
@@ -202,7 +219,8 @@ class DistributedBacktestEngine:
         equity_series = pd.Series(values, index=pd.DatetimeIndex(dates))
         metrics = compute_metrics(equity_series, all_trades)
         
-        total_return = (values[-1] / values[0]) - 1
+        final_value = base_cash * scale
+        total_return = scale - 1.0
         days = (dates[-1] - dates[0]).days
         annualized_return = (1 + total_return) ** (365 / days) - 1 if days > 0 else total_return
         
@@ -210,8 +228,8 @@ class DistributedBacktestEngine:
             strategy_name=shard_results[0].strategy_name,
             start_date=shard_results[0].start_date,
             end_date=shard_results[-1].end_date,
-            initial_cash=shard_results[0].initial_cash,
-            final_value=values[-1],
+            initial_cash=base_cash,
+            final_value=final_value,
             total_return=total_return,
             annualized_return=annualized_return,
             sharpe=metrics.sharpe,

@@ -193,10 +193,25 @@ class CombinedStrategy(Strategy):
     Combines multiple strategies with weights.
     """
     
-    def __init__(self, strategies: List[Strategy], weights: Optional[List[float]] = None):
+    def __init__(self, strategies: List[Any], weights: Optional[List[float]] = None):
         super().__init__("CombinedStrategy")
-        self.strategies = strategies
-        self.weights = weights or [1.0 / len(strategies)] * len(strategies)
+        strategy_map = {
+            "EventDrivenMomentumStrategy": EventDrivenMomentumStrategy,
+            "MigrationArbitrageStrategy": MigrationArbitrageStrategy,
+            "TailHedgingStrategy": TailHedgingStrategy,
+        }
+        resolved: List[Strategy] = []
+        for s in strategies:
+            if isinstance(s, dict):
+                cls_name = s["class"]
+                cls = strategy_map.get(cls_name)
+                if cls is None:
+                    raise ValueError(f"Unknown strategy class: {cls_name}")
+                resolved.append(cls(**s.get("params", {})))
+            else:
+                resolved.append(s)
+        self.strategies = resolved
+        self.weights = weights or ([1.0 / len(resolved)] * len(resolved) if resolved else [])
 
     def on_signal(self, signal: Signal, data: MarketData) -> Optional[Order]:
         orders = []

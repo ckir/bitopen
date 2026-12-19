@@ -17,16 +17,32 @@ class SignalProvider:
         self._signal_cache: List[Signal] = []
         self._loaded = False
 
-    def get_range(self, start: datetime, end: datetime) -> List[Signal]:
+    @property
+    def signals(self) -> List[Signal]:
+        if not self._loaded:
+            self._load_signals()
+        return self._signal_cache
+
+    @signals.setter
+    def signals(self, value: List[Signal]):
+        self._signal_cache = list(value)
+        self._loaded = True
+
+    def get_range(self, start: datetime, end: datetime, end_inclusive: bool = True) -> List[Signal]:
         """Get all signals in date range"""
         # In production, this would query TimescaleDB
         # For now, return cached or generated signals
         if not self._loaded:
             self._load_signals()
-        
+
+        if end_inclusive:
+            return [
+                s for s in self._signal_cache
+                if start <= s.timestamp <= end
+            ]
         return [
             s for s in self._signal_cache
-            if start <= s.timestamp <= end
+            if start <= s.timestamp < end
         ]
 
     def _load_signals(self):
@@ -66,7 +82,7 @@ class MarketDataProvider:
             self._load_market_data()
 
         # Filter to data up to timestamp (point-in-time)
-        cutoff = timestamp + timedelta(minutes=1)  # Small tolerance for same-bar
+        cutoff = timestamp
         snapshot = self._market_cache[self._market_cache.index <= cutoff].copy()
         
         # Limit lookback window

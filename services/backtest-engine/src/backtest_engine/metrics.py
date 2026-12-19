@@ -3,9 +3,9 @@
 from dataclasses import dataclass
 import pandas as pd
 import numpy as np
-from typing import List
+from typing import List, Optional
 
-from .data import Fill
+from .data import Fill, OrderSide
 
 
 @dataclass
@@ -19,13 +19,55 @@ class BacktestMetrics:
     total_return: float
     annualized_return: float
     win_rate: float
-    profit_factor: float
+    profit_factor: Optional[float]
     avg_trade_return: float
     max_consecutive_wins: int
     max_consecutive_losses: int
 
 
-def compute_metrics(equity_curve: pd.Series, trades: List[Fill]) -> BacktestMetrics:
+def _extract_round_trip_returns(trades: List[Fill]) -> List[float]:
+    """Compute percentage returns for closed round-trip trades per symbol."""
+    positions: dict[str, tuple[float, float]] = {}  # symbol -> (signed_size, avg_price)
+    returns: List[float] = []
+
+    for fill in trades:
+        sym = fill.order.symbol
+        size = fill.fill_size if fill.order.side == OrderSide.BUY else -fill.fill_size
+        cur_size, cur_avg = positions.get(sym, (0.0, 0.0))
+
+        if cur_size == 0.0 or (cur_size > 0 and size > 0) or (cur_size < 0 and size < 0):
+            new_size = cur_size + size
+            if new_size != 0.0:
+                new_avg = (abs(cur_size) * cur_avg + abs(size) * fill.fill_price) / abs(new_size)
+            else:
+                new_avg = 0.0
+            positions[sym] = (new_size, new_avg)
+        else:
+            closed_qty = min(abs(cur_size), abs(size))
+            if cur_size > 0:
+                pnl = (fill.fill_price - cur_avg) * closed_qty - fill.commission
+            else:
+                pnl = (cur_avg - fill.fill_price) * closed_qty - fill.commission
+            notional = cur_avg * closed_qty
+            if notional > 0:
+                returns.append(pnl / notional)
+
+            new_size = cur_size + size
+            if new_size == 0.0:
+                positions[sym] = (0.0, 0.0)
+            elif (cur_size > 0 and new_size < 0) or (cur_size < 0 and new_size > 0):
+                positions[sym] = (new_size, fill.fill_price)
+            else:
+                positions[sym] = (new_size, cur_avg)
+
+    return returns
+
+
+def compute_metrics(
+    equity_curve: pd.Series,
+    trades: List[Fill],
+    risk_free_rate: float = 0.0,
+) -> BacktestMetrics:
     """
     Compute standard backtest metrics from equity curve and trades.
     
@@ -36,14 +78,18 @@ def compute_metrics(equity_curve: pd.Series, trades: List[Fill]) -> BacktestMetr
     Returns:
         BacktestMetrics with all computed metrics
     """
+    # Resample to daily bars if DatetimeIndex
+    if isinstance(equity_curve.index, pd.DatetimeIndex):
+        equity_curve = equity_curve.resample("1D").last().dropna()
+
     if len(equity_curve) < 2:
         return BacktestMetrics(
             sharpe=0.0, sortino=0.0, max_drawdown=0.0, calmar=0.0,
             volatility=0.0, total_return=0.0, annualized_return=0.0,
-            win_rate=0.0, profit_factor=0.0, avg_trade_return=0.0,
+            win_rate=0.0, profit_factor=None, avg_trade_return=0.0,
             max_consecutive_wins=0, max_consecutive_losses=0
         )
-    
+
     # Returns
     returns = equity_curve.pct_change().dropna()
     
@@ -51,25 +97,25 @@ def compute_metrics(equity_curve: pd.Series, trades: List[Fill]) -> BacktestMetr
         return BacktestMetrics(
             sharpe=0.0, sortino=0.0, max_drawdown=0.0, calmar=0.0,
             volatility=0.0, total_return=0.0, annualized_return=0.0,
-            win_rate=0.0, profit_factor=0.0, avg_trade_return=0.0,
+            win_rate=0.0, profit_factor=None, avg_trade_return=0.0,
             max_consecutive_wins=0, max_consecutive_losses=0
         )
     
     # Annualization factor (daily data)
     ann_factor = np.sqrt(252)
+    excess_returns = returns - (risk_free_rate / 252.0)
     
     # Basic metrics
-    mean_return = returns.mean()
-    std_return = returns.std()
-    volatility = std_return * ann_factor
+    mean_excess = excess_returns.mean()
+    std_return = excess_returns.std()
+    volatility = returns.std() * ann_factor
     
     # Sharpe ratio
-    sharpe = (mean_return / std_return * ann_factor) if std_return > 0 else 0.0
+    sharpe = (mean_excess / std_return * ann_factor) if std_return > 0 else 0.0
     
     # Sortino ratio (downside deviation)
-    downside_returns = returns[returns < 0]
-    downside_std = downside_returns.std() if len(downside_returns) > 0 else std_return
-    sortino = (mean_return / downside_std * ann_factor) if downside_std > 0 else 0.0
+    downside_dev = float(np.sqrt(np.mean(np.minimum(excess_returns.values, 0.0) ** 2)))
+    sortino = (mean_excess / downside_dev * ann_factor) if downside_dev > 0 else 0.0
     
     # Max drawdown
     cummax = equity_curve.cummax()
@@ -89,23 +135,19 @@ def compute_metrics(equity_curve: pd.Series, trades: List[Fill]) -> BacktestMetr
     # Calmar ratio
     calmar = annualized_return / abs(max_drawdown) if max_drawdown < 0 else 0.0
     
-    # Trade-based metrics
+    # Trade-based metrics from round trips
     if trades:
-        trade_returns = []
-        for trade in trades:
-            # Simplified: assume trade P&L based on fill vs next price
-            # In practice, would track entry/exit pairs
-            trade_returns.append(0.0)  # Placeholder
-        
+        trade_returns = _extract_round_trip_returns(trades)
+
         if trade_returns:
             wins = [r for r in trade_returns if r > 0]
             losses = [r for r in trade_returns if r < 0]
-            win_rate = len(wins) / len(trade_returns) if trade_returns else 0.0
-            profit_factor = sum(wins) / abs(sum(losses)) if losses else float('inf')
-            avg_trade_return = np.mean(trade_returns)
+            win_rate = len(wins) / len(trade_returns)
+            profit_factor = (sum(wins) / abs(sum(losses))) if losses else None
+            avg_trade_return = float(np.mean(trade_returns))
         else:
             win_rate = 0.0
-            profit_factor = 0.0
+            profit_factor = None
             avg_trade_return = 0.0
         
         # Consecutive wins/losses

@@ -96,9 +96,19 @@ class Portfolio:
     equity_curve: list[tuple[datetime, float]] = field(default_factory=list)
     trades: list[Fill] = field(default_factory=list)
 
-    @property
-    def total_value(self) -> float:
-        return self.cash + sum(p.unrealized_pnl for p in self.positions.values())
+    def total_value(self, prices: Optional[dict[str, float]] = None) -> float:
+        if prices is not None:
+            position_value = sum(
+                pos.size * prices.get(sym, pos.avg_price)
+                for sym, pos in self.positions.items()
+                if pos.size != 0
+            )
+            return self.cash + position_value
+        return self.cash + sum(
+            pos.size * pos.avg_price + pos.unrealized_pnl
+            for pos in self.positions.values()
+            if pos.size != 0
+        )
 
     def update(self, fill: Fill):
         """Update portfolio with a fill"""
@@ -113,21 +123,31 @@ class Portfolio:
         pos = self.positions[symbol]
         if fill.order.side == OrderSide.BUY:
             new_size = pos.size + fill.fill_size
-            if new_size != 0:
-                pos.avg_price = (pos.avg_price * pos.size + fill.fill_price * fill.fill_size) / new_size
+            if pos.size < 0:
+                covered = min(abs(pos.size), fill.fill_size)
+                pos.realized_pnl += (pos.avg_price - fill.fill_price) * covered
+                if new_size > 0:
+                    pos.avg_price = fill.fill_price
+                elif new_size == 0:
+                    pos.avg_price = 0.0
+                    pos.unrealized_pnl = 0.0
+            else:
+                if new_size != 0:
+                    pos.avg_price = (pos.avg_price * pos.size + fill.fill_price * fill.fill_size) / new_size
             pos.size = new_size
         else:
             # SELL order - could be closing long or opening/adding to short
             new_size = pos.size - fill.fill_size
             if pos.size >= 0 and new_size <= 0:
                 # Closing long position, potentially going short
-                # Realize PnL on the long portion
                 if pos.size > 0:
                     realized = (fill.fill_price - pos.avg_price) * min(pos.size, fill.fill_size)
                     pos.realized_pnl += realized
-                # If we're going short, set avg_price for the short portion
                 if new_size < 0:
                     pos.avg_price = fill.fill_price
+                elif new_size == 0:
+                    pos.avg_price = 0.0
+                    pos.unrealized_pnl = 0.0
             elif pos.size < 0:
                 # Adding to short position - update avg_price
                 total_value = pos.avg_price * abs(pos.size) + fill.fill_price * fill.fill_size
@@ -138,7 +158,9 @@ class Portfolio:
     def mark_to_market(self, prices: dict[str, float]):
         """Update unrealized PnL for all positions using current prices"""
         for symbol, pos in self.positions.items():
-            if pos.size != 0 and symbol in prices:
+            if pos.size == 0:
+                pos.unrealized_pnl = 0.0
+            elif symbol in prices:
                 current_price = prices[symbol]
                 pos.unrealized_pnl = (current_price - pos.avg_price) * pos.size
 

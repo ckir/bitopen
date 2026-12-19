@@ -32,7 +32,7 @@ class TestLookaheadBias:
         snapshot = engine.data_provider.market_data.get_as_of(signal.timestamp, lookback_days=30)
 
         # All data in snapshot should be <= signal timestamp
-        assert snapshot.index.max() <= signal.timestamp + timedelta(minutes=1)
+        assert snapshot.index.max() <= signal.timestamp
 
     def test_engine_enforces_point_in_time(self):
         """Engine should enforce point-in-time by only providing data up to signal timestamp"""
@@ -58,7 +58,7 @@ class TestLookaheadBias:
         # All received market data timestamps should be <= corresponding signal timestamps
         signals = engine.data_provider.signals.get_range(start, end)
         for received_ts, signal in zip(strategy.received_timestamps, signals):
-            assert received_ts <= signal.timestamp + timedelta(minutes=1), \
+            assert received_ts <= signal.timestamp, \
                 f"Received future data: {received_ts} > {signal.timestamp}"
 
 
@@ -85,3 +85,35 @@ class TestLookaheadBiasError:
         
         # Should complete without error (engine prevents lookahead)
         assert results is not None
+
+    def test_injected_future_market_data_raises_lookahead_error(self):
+        """Injecting market data dated after signal into provider raises LookaheadBiasError"""
+        config = BacktestConfig(initial_cash=1_000_000)
+        engine = BacktestEngine(config)
+
+        signal_ts = datetime(2026, 6, 15, 12, 0)
+        future_ts = signal_ts + timedelta(hours=1)
+        engine.data_provider.signals.signals = [
+            Signal(
+                signal_id="sig-1",
+                timestamp=signal_ts,
+                curve="secp256k1",
+                break_prob_1y=0.5,
+                break_prob_5y=0.5,
+                expected_constant=1.0,
+                confidence=0.9,
+                evidence_ids=["ev-1"],
+                model_version="v1",
+            )
+        ]
+
+        # Force get_as_of to return a row dated after signal_ts
+        future_df = pd.DataFrame(
+            [{"open": 50000.0, "high": 51000.0, "low": 49000.0, "close": 50000.0, "volume": 100.0}],
+            index=pd.DatetimeIndex([future_ts]),
+        )
+        engine.data_provider.market_data.get_as_of = lambda *args, **kwargs: future_df
+
+        strategy = EventDrivenMomentumStrategy(entry_threshold=0.3, exit_threshold=0.1, position_size=0.1)
+        with pytest.raises(LookaheadBiasError):
+            engine.run(strategy, datetime(2026, 6, 1), datetime(2026, 6, 30))
