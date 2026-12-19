@@ -63,11 +63,11 @@ for IMAGE in "${IMAGES[@]}"; do
     
     # Scan with JSON output for CI/CD
     if trivy image \
+        --exit-code 1 \
+        --scanners vuln,secret,misconfig \
         --severity "${SEVERITY}" \
         --format json \
         --output "${REPORT_FILE}" \
-        --ignore-unfixed \
-        --vuln-type os,library \
         "${IMAGE}"; then
         
         echo -e "${GREEN}✓ Scan completed (no ${SEVERITY} vulnerabilities)${NC}"
@@ -84,20 +84,20 @@ for IMAGE in "${IMAGES[@]}"; do
     
     # Generate human-readable table
     trivy image \
+        --exit-code 1 \
+        --scanners vuln,secret,misconfig \
         --severity "${SEVERITY}" \
         --format table \
         --output "${TABLE_FILE}" \
-        --ignore-unfixed \
-        --vuln-type os,library \
         "${IMAGE}" 2>/dev/null || true
     
     # Generate SARIF for GitHub Security tab
     trivy image \
+        --exit-code 1 \
+        --scanners vuln,secret,misconfig \
         --severity "${SEVERITY}" \
         --format sarif \
         --output "${SARIF_FILE}" \
-        --ignore-unfixed \
-        --vuln-type os,library \
         "${IMAGE}" 2>/dev/null || true
     
     # Show summary
@@ -109,8 +109,42 @@ for IMAGE in "${IMAGES[@]}"; do
             jq -r '.Results[]?.Vulnerabilities[]? | "\(.VulnerabilityID) \(.Severity) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion // "no fix")"' "${REPORT_FILE}" 2>/dev/null | head -5 | while read -r line; do
                 echo "    ${line}"
             done
+
+# Scan Kubernetes / IaC manifests
+echo ""
+echo "========================================="
+echo "Trivy Config Scan (Kubernetes manifests)"
+echo "========================================="
+for K8S_DIR in infra/kubernetes services/*/k8s; do
+    if [ -d "${K8S_DIR}" ]; then
+        echo "Scanning config: ${K8S_DIR}"
+        if trivy config --exit-code 1 --severity "${SEVERITY}" "${K8S_DIR}"; then
+            echo -e "${GREEN}✓ Config scan passed: ${K8S_DIR}${NC}"
+        else
+            echo -e "${RED}✗ Config misconfigurations found in ${K8S_DIR}${NC}"
+            EXIT_CODE=1
+        fi
+    fi
+done
         else
             echo -e "${GREEN}  No ${SEVERITY} vulnerabilities found${NC}"
+        fi
+    fi
+done
+
+# Scan Kubernetes / IaC manifests
+echo ""
+echo "========================================="
+echo "Trivy Config Scan (Kubernetes manifests)"
+echo "========================================="
+for K8S_DIR in infra/kubernetes services/*/k8s; do
+    if [ -d "${K8S_DIR}" ]; then
+        echo "Scanning config: ${K8S_DIR}"
+        if trivy config --exit-code 1 --severity "${SEVERITY}" "${K8S_DIR}"; then
+            echo -e "${GREEN}✓ Config scan passed: ${K8S_DIR}${NC}"
+        else
+            echo -e "${RED}✗ Config misconfigurations found in ${K8S_DIR}${NC}"
+            EXIT_CODE=1
         fi
     fi
 done
@@ -139,6 +173,23 @@ for IMAGE in "${IMAGES[@]}"; do
     fi
 done
 
+# Scan Kubernetes / IaC manifests
+echo ""
+echo "========================================="
+echo "Trivy Config Scan (Kubernetes manifests)"
+echo "========================================="
+for K8S_DIR in infra/kubernetes services/*/k8s; do
+    if [ -d "${K8S_DIR}" ]; then
+        echo "Scanning config: ${K8S_DIR}"
+        if trivy config --exit-code 1 --severity "${SEVERITY}" "${K8S_DIR}"; then
+            echo -e "${GREEN}✓ Config scan passed: ${K8S_DIR}${NC}"
+        else
+            echo -e "${RED}✗ Config misconfigurations found in ${K8S_DIR}${NC}"
+            EXIT_CODE=1
+        fi
+    fi
+done
+
 echo ""
 echo "Total ${SEVERITY} vulnerabilities: ${TOTAL_VULNS}"
 echo "Reports saved to: ${REPORT_DIR}/"
@@ -157,6 +208,23 @@ for IMAGE in "${IMAGES[@]}"; do
         jq --arg image "${IMAGE}" --slurpfile data "${REPORT_FILE}" \
             '.images += [{"image": $image, "results": $data[0]}]' \
             "${CONSOLIDATED}" > "${CONSOLIDATED}.tmp" && mv "${CONSOLIDATED}.tmp" "${CONSOLIDATED}"
+    fi
+done
+
+# Scan Kubernetes / IaC manifests
+echo ""
+echo "========================================="
+echo "Trivy Config Scan (Kubernetes manifests)"
+echo "========================================="
+for K8S_DIR in infra/kubernetes services/*/k8s; do
+    if [ -d "${K8S_DIR}" ]; then
+        echo "Scanning config: ${K8S_DIR}"
+        if trivy config --exit-code 1 --severity "${SEVERITY}" "${K8S_DIR}"; then
+            echo -e "${GREEN}✓ Config scan passed: ${K8S_DIR}${NC}"
+        else
+            echo -e "${RED}✗ Config misconfigurations found in ${K8S_DIR}${NC}"
+            EXIT_CODE=1
+        fi
     fi
 done
 

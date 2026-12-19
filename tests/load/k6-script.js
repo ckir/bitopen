@@ -2,13 +2,17 @@
 // Run with: k6 run tests/load/k6-script.js -e BASE_URL=https://api.example.com -e JWT_TOKEN=xxx
 
 import http from 'k6/http';
+import ws from 'k6/ws';
+import crypto from 'k6/crypto';
+import encoding from 'k6/encoding';
 import { check, sleep, group } from 'k6';
 import { Rate, Trend, Counter } from 'k6/metrics';
-import { SharedArray } from 'k6/data';
 
 // Configuration
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
-const JWT_TOKEN = __ENV.JWT_TOKEN || 'test-token';
+const WS_URL = __ENV.WS_URL || BASE_URL.replace(/^http/, 'ws') + '/graphql';
+const JWT_TOKEN = __ENV.JWT_TOKEN || '';
+const JWT_SECRET = __ENV.JWT_SECRET || 'dev-secret-change-me';
 const VUS = parseInt(__ENV.VUS) || 100;
 const DURATION = __ENV.DURATION || '5m';
 const RAMP_UP = __ENV.RAMP_UP || '30s';
@@ -36,22 +40,24 @@ const CURVES = ['secp256k1', 'P-256'];
 const SYMBOLS = ['BTC-USD', 'ETH-USD', 'QRL-USD', 'SOL-USD', 'AVAX-USD'];
 const STRATEGIES = ['EventDrivenMomentum', 'MigrationArbitrage', 'TailHedging'];
 
-// GraphQL headers
-const graphqlHeaders = {
-  'Content-Type': 'application/json',
-  'Authorization': `Bearer ${JWT_TOKEN}`,
-};
-
-// REST headers
-const restHeaders = {
-  'Authorization': `Bearer ${JWT_TOKEN}`,
-};
+// Helper: Mint HS256 JWT
+function mintHs256Jwt(secret, payload) {
+  const header = encoding.b64encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }), 'rawurl');
+  const body = encoding.b64encode(JSON.stringify(payload), 'rawurl');
+  const signingInput = `${header}.${body}`;
+  const sig = crypto.hmac('sha256', secret, signingInput, 'base64rawurl');
+  return `${signingInput}.${sig}`;
+}
 
 // Helper: GraphQL request
-function graphql(query, variables = {}) {
+function graphql(query, variables = {}, token = JWT_TOKEN) {
   const payload = JSON.stringify({ query, variables });
+  const headers = {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${token}`,
+  };
   const start = new Date();
-  const res = http.post(`${BASE_URL}/graphql`, payload, { headers: graphqlHeaders });
+  const res = http.post(`${BASE_URL}/graphql`, payload, { headers });
   const latency = new Date() - start;
   
   graphqlRequests.add(1);
@@ -81,9 +87,12 @@ function graphql(query, variables = {}) {
 }
 
 // Helper: REST request
-function restGet(path) {
+function restGet(path, token = JWT_TOKEN) {
+  const headers = {
+    'Authorization': `Bearer ${token}`,
+  };
   const start = new Date();
-  const res = http.get(`${BASE_URL}${path}`, { headers: restHeaders });
+  const res = http.get(`${BASE_URL}${path}`, { headers });
   const latency = new Date() - start;
   
   restRequests.add(1);
@@ -139,7 +148,7 @@ export const options = {
   },
   thresholds: {
     // Latency thresholds (ms)
-    'signal_latency': ['p(95)<200', 'p(99)<500'],
+    'signal_latency': ['p(95)<100', 'p(99)<500'],
     'portfolio_latency': ['p(95)<500', 'p(99)<1000'],
     'derivative_latency': ['p(95)<1000', 'p(99)<2000'],
     'backtest_submit_latency': ['p(95)<2000', 'p(99)<5000'],
@@ -159,7 +168,8 @@ export const options = {
 };
 
 // Scenario 1: Core API load
-export function coreApi() {
+export function coreApi(data) {
+  const token = (data && data.token) || JWT_TOKEN;
   const curve = CURVES[Math.floor(Math.random() * CURVES.length)];
   const symbol = SYMBOLS[Math.floor(Math.random() * SYMBOLS.length)];
   const strategy = STRATEGIES[Math.floor(Math.random() * STRATEGIES.length)];
@@ -181,7 +191,7 @@ export function coreApi() {
         }
       }
     `;
-    const { latency } = graphql(signalQuery, { curve });
+    const { latency } = graphql(signalQuery, { curve }, token);
     signalLatency.add(latency);
     
     sleep(0.1);
@@ -206,7 +216,7 @@ export function coreApi() {
         }
       }
     `;
-    graphql(historyQuery, { curve, limit: 20 });
+    graphql(historyQuery, { curve, limit: 20 }, token);
     
     sleep(0.1);
   });
@@ -218,8 +228,6 @@ export function coreApi() {
           weights { asset weight }
           portfolioBeta
           expectedReturn
-          cvar95
-          sharpeRatio
         }
       }
     `;
@@ -247,7 +255,7 @@ export function coreApi() {
         maxCryptoBeta: 0.3,
         maxWeight: 0.4,
       },
-    });
+    }, token);
     portfolioLatency.add(latency);
     
     sleep(0.2);
@@ -280,7 +288,7 @@ export function coreApi() {
       }
     `;
     
-    const { latency } = graphql(derivQuery, { input });
+    const { latency } = graphql(derivQuery, { input }, token);
     derivativeLatency.add(latency);
     
     sleep(0.2);
@@ -290,7 +298,7 @@ export function coreApi() {
     // Submit backtest
     const submitQuery = `
       mutation RunBacktest($input: BacktestInput!) {
-        runBacktest(input: $input) { jobId }
+        runBacktest(input: $input)
       }
     `;
     
@@ -302,7 +310,7 @@ export function coreApi() {
         initialCapital: 1000000,
         parameters: {},
       },
-    });
+    }, token);
     backtestSubmitLatency.add(submitLatency);
     
     sleep(0.5);
@@ -321,7 +329,7 @@ export function coreApi() {
       }
     `;
     
-    const { latency: resultsLatency } = graphql(resultsQuery, { strategyId: strategy });
+    const { latency: resultsLatency } = graphql(resultsQuery, { strategyId: strategy }, token);
     backtestResultsLatency.add(resultsLatency);
     
     sleep(0.2);
@@ -344,63 +352,51 @@ export function coreApi() {
         channels: ['webhook'],
         cooldownMinutes: 60,
       },
-    });
+    }, token);
     alertRuleLatency.add(latency);
     
     sleep(0.1);
     
-    // List alert rules
-    const listRulesQuery = `
-      query { alertRules { ruleId name condition severity enabled } }
-    `;
-    graphql(listRulesQuery);
+    // List alert rules via REST
+    restGet('/alerts/rules', token);
     
     sleep(0.1);
   });
   
   group('Research Factors', () => {
-    // List factors
-    const listFactorsQuery = `
-      query { factorList { cryptanalytic market risk } }
-    `;
-    graphql(listFactorsQuery);
+    // List factors via REST
+    restGet('/research/factors', token);
     
     sleep(0.1);
     
-    // Get factor
-    const factorQuery = `
-      query Factor($category: String!, $name: String!, $curve: String, $symbol: String) {
-        factor(category: $category, name: $name, curve: $curve, symbol: $symbol) {
-          name
-          values { timestamp value }
-        }
-      }
-    `;
-    
+    // Get factor via REST
     const categories = ['cryptanalytic', 'market', 'risk'];
     const category = categories[Math.floor(Math.random() * categories.length)];
     
-    let factorName, curve, symbol;
+    let factorName, targetCurve, targetSymbol;
     if (category === 'cryptanalytic') {
       factorName = 'break_prob_1y';
-      curve = curve;
+      targetCurve = curve;
     } else if (category === 'market') {
       factorName = 'returns';
-      symbol = symbol;
+      targetSymbol = symbol;
     } else {
       factorName = 'crypto_beta';
-      symbol = symbol;
-      curve = curve;
+      targetSymbol = symbol;
+      targetCurve = curve;
     }
     
-    const { latency } = graphql(factorQuery, { category, name: factorName, curve, symbol });
+    const params = [`category=${encodeURIComponent(category)}`, `name=${encodeURIComponent(factorName)}`];
+    if (targetCurve) params.push(`curve=${encodeURIComponent(targetCurve)}`);
+    if (targetSymbol) params.push(`symbol=${encodeURIComponent(targetSymbol)}`);
+    const { latency } = restGet(`/research/factors?${params.join('&')}`, token);
     factorLatency.add(latency);
     
     sleep(0.1);
   });
   
   group('Health Check', () => {
-    const { latency } = restGet('/health');
+    const { latency } = restGet('/health', token);
     healthLatency.add(latency);
   });
   
@@ -408,34 +404,75 @@ export function coreApi() {
   sleep(Math.random() * 1 + 0.5);
 }
 
-// Scenario 2: WebSocket Subscriptions
-export function websocketTest() {
-  // Note: k6 doesn't have native WebSocket support for GraphQL subscriptions
-  // This is a placeholder for ws testing
-  // Use k6-ws extension or external tool for full WS testing
-  
+// Scenario 2: WebSocket Subscriptions (graphql-transport-ws)
+export function websocketTest(data) {
+  const token = (data && data.token) || JWT_TOKEN;
+  const curve = CURVES[Math.floor(Math.random() * CURVES.length)];
   wsConnections.add(1);
-  
-  // Simulate subscription by polling (not real WS)
-  group('WS Simulation', () => {
-    const curve = CURVES[Math.floor(Math.random() * CURVES.length)];
-    
-    // Poll for signal updates (simulates subscription)
-    for (let i = 0; i < 5; i++) {
-      const signalQuery = `
-        query LatestSignal($curve: String!) {
-          latestSignal(curve: $curve) {
-            signalId
-            breakProb1y
-            timestamp
-          }
+
+  const res = ws.connect(
+    WS_URL,
+    {
+      headers: {
+        'Sec-WebSocket-Protocol': 'graphql-transport-ws',
+        'Authorization': `Bearer ${token}`,
+      },
+    },
+    (socket) => {
+      let subscribed = false;
+
+      socket.on('open', () => {
+        socket.send(JSON.stringify({
+          type: 'connection_init',
+          payload: { Authorization: `Bearer ${token}` },
+        }));
+      });
+
+      socket.on('message', (raw) => {
+        let msg;
+        try {
+          msg = JSON.parse(raw);
+        } catch {
+          wsErrors.add(1);
+          return;
         }
-      `;
-      graphql(signalQuery, { curve });
-      sleep(2); // Poll every 2 seconds
+
+        if (msg.type === 'connection_ack' && !subscribed) {
+          subscribed = true;
+          socket.send(JSON.stringify({
+            id: '1',
+            type: 'subscribe',
+            payload: {
+              query: `subscription SignalUpdates($curve: String!) {
+                signalUpdates(curve: $curve) {
+                  signalId
+                  breakProb1y
+                  timestamp
+                }
+              }`,
+              variables: { curve },
+            },
+          }));
+        } else if (msg.type === 'error') {
+          wsErrors.add(1);
+        }
+      });
+
+      socket.on('error', () => {
+        wsErrors.add(1);
+      });
+
+      socket.setTimeout(() => {
+        socket.close();
+      }, 10000);
     }
-  });
-  
+  );
+
+  const ok = check(res, { 'ws status 101': (r) => r && r.status === 101 });
+  if (!ok) {
+    wsErrors.add(1);
+  }
+
   sleep(5);
 }
 
@@ -443,20 +480,37 @@ export function websocketTest() {
 export function setup() {
   console.log(`Starting load test against ${BASE_URL}`);
   console.log(`VUs: ${VUS}, Duration: ${DURATION}`);
-  
+
   // Verify API is reachable
   const res = http.get(`${BASE_URL}/health`);
   if (res.status !== 200) {
     throw new Error(`Health check failed: ${res.status}`);
   }
-  
+
+  const now = Math.floor(Date.now() / 1000);
+  const token = JWT_TOKEN || mintHs256Jwt(JWT_SECRET, {
+    sub: 'k6-load-test',
+    role: 'admin',
+    iat: now,
+    exp: now + 3600,
+  });
+
   console.log('Health check passed');
-  return { baseUrl: BASE_URL };
+  return { baseUrl: BASE_URL, token };
 }
 
-// Teardown: Run once after all VUs finish
-export function teardown(data) {
+// Summary: Run once after all VUs finish
+export function handleSummary(data) {
+  const gqlCount = data.metrics.graphql_requests_total
+    ? data.metrics.graphql_requests_total.values.count
+    : 0;
+  const restCount = data.metrics.rest_requests_total
+    ? data.metrics.rest_requests_total.values.count
+    : 0;
   console.log('Load test completed');
-  console.log(`Total GraphQL requests: ${graphqlRequests.values.count}`);
-  console.log(`Total REST requests: ${restRequests.values.count}`);
+  console.log(`Total GraphQL requests: ${gqlCount}`);
+  console.log(`Total REST requests: ${restCount}`);
+  return {
+    stdout: JSON.stringify(data, null, 2),
+  };
 }
