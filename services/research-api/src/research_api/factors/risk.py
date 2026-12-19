@@ -33,8 +33,11 @@ class RiskFactorLibrary:
     - correlation_matrix: Rolling correlation matrix
     """
     
-    def __init__(self, db_url: str):
-        self.engine: Engine = create_engine(db_url, pool_pre_ping=True)
+    def __init__(self, db_or_engine: Engine | str):
+        if isinstance(db_or_engine, Engine):
+            self.engine: Engine = db_or_engine
+        else:
+            self.engine: Engine = create_engine(db_or_engine, pool_pre_ping=True)
         self._factor_methods = {
             "crypto_beta": self._crypto_beta,
             "var_95": self._var_95,
@@ -90,13 +93,14 @@ class RiskFactorLibrary:
         """
         # Get asset returns
         from research_api.factors.market import MarketFactorLibrary
-        market_lib = MarketFactorLibrary(str(self.engine.url))
+        market_lib = MarketFactorLibrary(self.engine)
         returns = market_lib.get_factor("returns", symbol, start, end, window="1D")
         
         # Get break probability changes
         from research_api.factors.cryptanalytic import CryptanalyticFactorLibrary
-        crypto_lib = CryptanalyticFactorLibrary(str(self.engine.url))
+        crypto_lib = CryptanalyticFactorLibrary(self.engine)
         break_prob = crypto_lib.get_factor("break_prob_1y", curve, start, end)
+        break_prob = break_prob.resample("1D").last().ffill()
         break_prob_changes = break_prob.diff().dropna()
         
         # Align series
@@ -123,7 +127,7 @@ class RiskFactorLibrary:
             cov = np.mean((X - x_mean) * (y - y_mean))
             var_x = np.mean((X - x_mean) ** 2)
             
-            beta = cov / var_x if var_x > 1e-10 else 0
+            beta = -cov / var_x if var_x > 1e-10 else 0
             betas.append(beta)
         
         result = pd.Series(betas, index=aligned.index[window-1:], name="crypto_beta")
@@ -132,7 +136,7 @@ class RiskFactorLibrary:
     def _var_95(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 252, **kwargs: Any) -> pd.Series:
         """Rolling 95% Value at Risk (historical)."""
         from research_api.factors.market import MarketFactorLibrary
-        market_lib = MarketFactorLibrary(str(self.engine.url))
+        market_lib = MarketFactorLibrary(self.engine)
         returns = market_lib.get_factor("returns", symbol, start, end, window="1D")
         
         var = returns.rolling(window=window).quantile(0.05)
@@ -141,7 +145,7 @@ class RiskFactorLibrary:
     def _cvar_95(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 252, **kwargs: Any) -> pd.Series:
         """Rolling 95% Conditional VaR (Expected Shortfall)."""
         from research_api.factors.market import MarketFactorLibrary
-        market_lib = MarketFactorLibrary(str(self.engine.url))
+        market_lib = MarketFactorLibrary(self.engine)
         returns = market_lib.get_factor("returns", symbol, start, end, window="1D")
         
         def es_95(x: pd.Series) -> float:
@@ -154,11 +158,11 @@ class RiskFactorLibrary:
     def _max_drawdown(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 252, **kwargs: Any) -> pd.Series:
         """Rolling maximum drawdown."""
         from research_api.factors.market import MarketFactorLibrary
-        market_lib = MarketFactorLibrary(str(self.engine.url))
+        market_lib = MarketFactorLibrary(self.engine)
         returns = market_lib.get_factor("returns", symbol, start, end, window="1D")
         
-        # Compute cumulative returns
-        cum_returns = (1 + returns).cumprod()
+        # Compute cumulative returns from log returns
+        cum_returns = np.exp(returns.cumsum())
         
         # Rolling max drawdown
         def max_dd(x: pd.Series) -> float:
@@ -172,7 +176,7 @@ class RiskFactorLibrary:
     def _tail_ratio(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 252, **kwargs: Any) -> pd.Series:
         """Rolling tail ratio (95th percentile / 5th percentile of returns)."""
         from research_api.factors.market import MarketFactorLibrary
-        market_lib = MarketFactorLibrary(str(self.engine.url))
+        market_lib = MarketFactorLibrary(self.engine)
         returns = market_lib.get_factor("returns", symbol, start, end, window="1D")
         
         def tail_ratio(x: pd.Series) -> float:
@@ -186,7 +190,7 @@ class RiskFactorLibrary:
     def _sharpe(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 252, risk_free: float = 0.02, **kwargs: Any) -> pd.Series:
         """Rolling Sharpe ratio."""
         from research_api.factors.market import MarketFactorLibrary
-        market_lib = MarketFactorLibrary(str(self.engine.url))
+        market_lib = MarketFactorLibrary(self.engine)
         returns = market_lib.get_factor("returns", symbol, start, end, window="1D")
         
         excess = returns - risk_free / 252  # Daily risk-free
@@ -196,17 +200,17 @@ class RiskFactorLibrary:
     def _sortino(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 252, risk_free: float = 0.02, **kwargs: Any) -> pd.Series:
         """Rolling Sortino ratio (downside deviation)."""
         from research_api.factors.market import MarketFactorLibrary
-        market_lib = MarketFactorLibrary(str(self.engine.url))
+        market_lib = MarketFactorLibrary(self.engine)
         returns = market_lib.get_factor("returns", symbol, start, end, window="1D")
         
         excess = returns - risk_free / 252
         downside = excess[excess < 0]
         
         def sortino(x: pd.Series) -> float:
-            neg = x[x < 0]
-            if len(neg) < 2:
+            downside_dev = np.sqrt(np.mean(np.minimum(x, 0.0) ** 2))
+            if downside_dev == 0 or np.isnan(downside_dev):
                 return np.nan
-            return x.mean() / neg.std() * np.sqrt(252)
+            return x.mean() / downside_dev * np.sqrt(252)
         
         sortino = excess.rolling(window=window).apply(sortino, raw=False)
         return sortino.rename("sortino")
@@ -214,7 +218,7 @@ class RiskFactorLibrary:
     def _calmar(self, symbol: str, start: pd.Timestamp, end: pd.Timestamp, window: int = 252, **kwargs: Any) -> pd.Series:
         """Rolling Calmar ratio (annual return / max drawdown)."""
         from research_api.factors.market import MarketFactorLibrary
-        market_lib = MarketFactorLibrary(str(self.engine.url))
+        market_lib = MarketFactorLibrary(self.engine)
         returns = market_lib.get_factor("returns", symbol, start, end, window="1D")
         
         # Annual return

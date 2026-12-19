@@ -80,7 +80,7 @@ class CryptographicBetaEstimator:
             
             try:
                 model = sm.OLS(y, X).fit()
-                beta = model.params[1]  # Coefficient on break_prob_change
+                beta = -model.params[1]  # Downside exposure: -Cov(r, dp) / Var(dp)
                 betas[asset] = float(beta)
             except Exception as e:
                 logger.warning("Beta estimation failed for asset", asset=asset, error=str(e))
@@ -155,17 +155,19 @@ class CryptographicRiskModel:
     def get_factor_covariance(
         self, 
         returns: pd.DataFrame, 
-        betas: pd.Series
+        betas: pd.Series,
+        signals: Optional[pd.DataFrame] = None,
     ) -> pd.DataFrame:
         """
-        Build factor covariance matrix: B * Var(f) * B' + D
+        Build annualized factor covariance matrix: (B * Var(f) * B' + D) * 252
         
         Args:
             returns: Historical returns DataFrame
             betas: Series of cryptographic betas for each asset
+            signals: Optional break probability signals DataFrame (timestamp, break_prob_1y)
             
         Returns:
-            Covariance matrix as DataFrame
+            Annualized covariance matrix as DataFrame
         """
         # Align betas with returns columns
         common_assets = [a for a in returns.columns if a in betas.index]
@@ -175,15 +177,17 @@ class CryptographicRiskModel:
         returns_aligned = returns[common_assets]
         betas_aligned = betas[common_assets]
         
-        # Factor variance (variance of break probability changes)
-        # We estimate this from the returns index frequency
-        # For daily returns, we need the variance of daily break_prob_changes
-        # This is a placeholder - in practice would come from signals
-        n_periods = len(returns_aligned)
-        if n_periods > 1:
-            # Approximate: assume break_prob_change has similar scale to returns
-            # Use average return variance as proxy for factor variance
-            factor_var = returns_aligned.values.var()
+        break_prob_changes = None
+        if signals is not None and not signals.empty:
+            signals_sorted = signals.sort_values('timestamp').set_index('timestamp')
+            break_prob = signals_sorted['break_prob_1y'].resample('1D').last().ffill()
+            break_prob_changes = break_prob.diff().dropna()
+        
+        # Factor variance (variance of daily break probability changes)
+        if break_prob_changes is not None and len(break_prob_changes) > 1:
+            factor_var = float(break_prob_changes.var())
+        elif len(returns_aligned) > 1:
+            factor_var = float(returns_aligned.values.var())
         else:
             factor_var = 0.0001
         
@@ -191,11 +195,25 @@ class CryptographicRiskModel:
         B = betas_aligned.values.reshape(-1, 1)
         factor_cov = B @ B.T * factor_var
         
-        # Idiosyncratic variances (diagonal)
-        idio_var = np.diag((returns_aligned - returns_aligned.mean()).var().values)
+        # Idiosyncratic variances (OLS residual variances Var(epsilon_i))
+        if break_prob_changes is not None and len(break_prob_changes) > 1:
+            idio_vars = []
+            for asset in common_assets:
+                aligned = pd.concat(
+                    [returns_aligned[asset], break_prob_changes], axis=1, join='inner'
+                ).dropna()
+                if len(aligned) > 1:
+                    # Downside convention: r_i = alpha - beta_i * dp + epsilon_i
+                    residuals = aligned.iloc[:, 0] + float(betas_aligned[asset]) * aligned.iloc[:, 1]
+                    idio_vars.append(float(residuals.var()))
+                else:
+                    idio_vars.append(float(returns_aligned[asset].var()))
+            idio_var = np.diag(idio_vars)
+        else:
+            idio_var = np.diag((returns_aligned - returns_aligned.mean()).var().values)
         
-        # Total covariance
-        total_cov = factor_cov + idio_var
+        # Total annualized covariance
+        total_cov = (factor_cov + idio_var) * 252
         
         return pd.DataFrame(
             total_cov, 
@@ -212,4 +230,4 @@ class CryptographicRiskModel:
         Estimate betas and build full covariance matrix in one call.
         """
         betas = self.estimate_factor_loadings(returns, signals)
-        return self.get_factor_covariance(returns, betas)
+        return self.get_factor_covariance(returns, betas, signals=signals)
