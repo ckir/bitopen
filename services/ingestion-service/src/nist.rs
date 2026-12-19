@@ -22,7 +22,7 @@ impl NistClient {
         let rate_limiter = Arc::new(RateLimiter::new(
             config.rate_limit_per_sec,
             3,
-        ));
+        )?);
 
         Ok(Self {
             client,
@@ -48,7 +48,8 @@ impl NistClient {
             return Ok(vec![]);
         }
 
-        let html = response.text().await
+        let html = crate::read_response_text_limited(response)
+            .await
             .context("Failed to read NIST response")?;
 
         let events = self.parse_mailing_list(&html).await;

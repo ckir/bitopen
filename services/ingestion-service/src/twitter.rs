@@ -68,7 +68,7 @@ impl TwitterClient {
         let rate_limiter = Arc::new(RateLimiter::new(
             config.rate_limit_per_sec,
             3,
-        ));
+        )?);
 
         Ok(Self {
             client,
@@ -104,7 +104,10 @@ impl TwitterClient {
             return Ok(vec![]);
         }
 
-        let twitter_response: TwitterResponse = response.json().await
+        let body = crate::read_response_bytes_limited(response)
+            .await
+            .context("Failed to read Twitter response")?;
+        let twitter_response: TwitterResponse = serde_json::from_slice(&body)
             .context("Failed to parse Twitter response")?;
 
         let mut events = Vec::new();

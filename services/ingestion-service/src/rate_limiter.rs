@@ -1,3 +1,4 @@
+use anyhow::{anyhow, Result};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
@@ -11,13 +12,18 @@ pub struct RateLimiter {
 }
 
 impl RateLimiter {
-    pub fn new(max_per_second: f64, burst: u32) -> Self {
-        Self {
+    pub fn new(max_per_second: f64, burst: u32) -> Result<Self> {
+        if !max_per_second.is_finite() || max_per_second <= 0.0 {
+            return Err(anyhow!(
+                "rate limiter max_per_second must be finite and > 0.0, got {max_per_second}"
+            ));
+        }
+        Ok(Self {
             max_per_second,
             burst,
             tokens: Arc::new(Mutex::new(burst as f64)),
             last_refill: Arc::new(Mutex::new(Instant::now())),
-        }
+        })
     }
 
     pub async fn until_ready(&self) {

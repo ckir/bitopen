@@ -203,17 +203,24 @@ pub struct TwitterConfig {
     pub rate_limit_per_sec: f64,
 }
 
+fn default_max_hamming_distance() -> u32 {
+    3
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DedupConfig {
     pub window_ms: i64,
     pub max_entries: usize,
+    #[serde(default = "default_max_hamming_distance")]
+    pub max_hamming_distance: u32,
 }
 
 impl Default for DedupConfig {
     fn default() -> Self {
         Self {
-            window_ms: 3600000, // 1 hour
+            window_ms: 604_800_000, // 7 days
             max_entries: 10000,
+            max_hamming_distance: 3,
         }
     }
 }

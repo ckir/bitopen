@@ -11,7 +11,8 @@ use tracing::{debug, info, warn};
 struct GithubAdvisory {
     ghsa_id: String,
     summary: String,
-    description: String,
+    #[serde(default)]
+    description: Option<String>,
     severity: String,
     published_at: String,
     updated_at: String,
@@ -40,20 +41,27 @@ pub struct GithubClient {
 }
 
 impl GithubClient {
+    pub fn build_default_headers(token: Option<&str>) -> Result<reqwest::header::HeaderMap> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Some(token) = token.map(str::trim).filter(|t| !t.is_empty()) {
+            headers.insert(
+                reqwest::header::AUTHORIZATION,
+                format!("Bearer {}", token)
+                    .parse()
+                    .context("Invalid GitHub token header value")?,
+            );
+        }
+        Ok(headers)
+    }
+
     pub fn new(config: GithubConfig) -> Result<Self> {
         let mut builder = Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .user_agent("crypto-risk-ingestion/0.1");
 
-        if let Some(token) = &config.token {
-            builder = builder.default_headers({
-                let mut headers = reqwest::header::HeaderMap::new();
-                headers.insert(
-                    reqwest::header::AUTHORIZATION,
-                    format!("Bearer {}", token).parse().unwrap(),
-                );
-                headers
-            });
+        let headers = Self::build_default_headers(config.token.as_deref())?;
+        if !headers.is_empty() {
+            builder = builder.default_headers(headers);
         }
 
         let client = builder.build()?;
@@ -61,7 +69,7 @@ impl GithubClient {
         let rate_limiter = Arc::new(RateLimiter::new(
             config.rate_limit_per_sec,
             3,
-        ));
+        )?);
 
         Ok(Self {
             client,
@@ -89,7 +97,10 @@ impl GithubClient {
             return Ok(vec![]);
         }
 
-        let advisories: Vec<GithubAdvisory> = response.json().await
+        let body = crate::read_response_bytes_limited(response)
+            .await
+            .context("Failed to read GitHub response")?;
+        let advisories: Vec<GithubAdvisory> = serde_json::from_slice(&body)
             .context("Failed to parse GitHub response")?;
 
         let mut events = Vec::new();
@@ -107,7 +118,8 @@ impl GithubClient {
     }
 
     fn is_crypto_related(&self, advisory: &GithubAdvisory) -> bool {
-        let text = format!("{} {}", advisory.summary, advisory.description).to_lowercase();
+        let desc = advisory.description.as_deref().unwrap_or("");
+        let text = format!("{} {}", advisory.summary, desc).to_lowercase();
 
         let crypto_keywords = [
             "ecdsa", "eddsa", "secp256k1", "p-256", "p-384", "p-521",
@@ -129,7 +141,8 @@ impl GithubClient {
 
         let authors = vec!["GitHub Security".to_string()];
 
-        let combined = format!("{} {}", advisory.summary, advisory.description);
+        let desc = advisory.description.unwrap_or_default();
+        let combined = format!("{} {}", advisory.summary, desc);
         if !crate::extractor::is_relevant(&combined) {
             return None;
         }
@@ -144,7 +157,7 @@ impl GithubClient {
         Some(CryptanalyticEvent::new(
             Source::Github,
             advisory.summary,
-            advisory.description,
+            desc,
             authors,
             url,
             published_at,

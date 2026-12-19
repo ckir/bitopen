@@ -23,7 +23,7 @@ impl EprintClient {
         let rate_limiter = Arc::new(RateLimiter::new(
             config.rate_limit_per_sec,
             3,
-        ));
+        )?);
 
         Ok(Self {
             client,
@@ -49,7 +49,8 @@ impl EprintClient {
             return Ok(vec![]);
         }
 
-        let xml = response.text().await
+        let xml = crate::read_response_text_limited(response)
+            .await
             .context("Failed to read ePrint response")?;
 
         let channel = Channel::read_from(xml.as_bytes())

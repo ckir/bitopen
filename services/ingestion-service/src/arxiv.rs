@@ -10,7 +10,7 @@ use tracing::{debug, info, warn};
 
 #[derive(Debug, Deserialize)]
 struct ArxivFeed {
-    #[serde(rename = "entry")]
+    #[serde(rename = "entry", default)]
     entries: Vec<ArxivEntry>,
 }
 
@@ -19,10 +19,13 @@ struct ArxivEntry {
     id: String,
     title: String,
     summary: String,
+    #[serde(default)]
     author: Vec<ArxivAuthor>,
     published: String,
     updated: String,
+    #[serde(default)]
     link: Vec<ArxivLink>,
+    #[serde(default)]
     category: Vec<ArxivCategory>,
 }
 
@@ -63,13 +66,25 @@ impl ArxivClient {
         let rate_limiter = Arc::new(RateLimiter::new(
             config.rate_limit_per_sec,
             3,
-        ));
+        )?);
 
         Ok(Self {
             client,
             rate_limiter,
             config,
         })
+    }
+
+    pub fn build_query_url(
+        category: &str,
+        since_yyyymmdd: &str,
+        until_yyyymmdd: &str,
+        max_results: usize,
+    ) -> String {
+        format!(
+            "https://export.arxiv.org/api/query?search_query=cat:{}+AND+submittedDate:[{}0000+TO+{}2359]&max_results={}&sortBy=submittedDate&sortOrder=descending",
+            category, since_yyyymmdd, until_yyyymmdd, max_results
+        )
     }
 
     pub async fn fetch_recent(&self, category: &str) -> Result<Vec<CryptanalyticEvent>> {
@@ -82,14 +97,13 @@ impl ArxivClient {
             .and_then(|v| v.parse().ok())
             .unwrap_or(1);
 
-        let since = (Utc::now() - Duration::days(lookback_days as i64))
+        let now = Utc::now();
+        let since = (now - Duration::days(lookback_days as i64))
             .format("%Y%m%d")
             .to_string();
+        let until = now.format("%Y%m%d").to_string();
 
-        let url = format!(
-            "http://export.arxiv.org/api/query?search_query=cat:{}+AND+submittedDate:[{}]&max_results={}&sortBy=submittedDate&sortOrder=descending",
-            category, since, self.config.max_results
-        );
+        let url = Self::build_query_url(category, &since, &until, self.config.max_results);
 
         debug!("Fetching from arXiv: {}", url);
 
@@ -103,7 +117,8 @@ impl ArxivClient {
             return Ok(vec![]);
         }
 
-        let xml = response.text().await
+        let xml = crate::read_response_text_limited(response)
+            .await
             .context("Failed to read arXiv response")?;
 
         let feed: ArxivFeed = from_str(&xml)

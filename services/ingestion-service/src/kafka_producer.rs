@@ -1,6 +1,8 @@
 use crate::models::{Config, CryptanalyticEvent};
 use anyhow::{Context, Result};
+use prost::Message;
 use rdkafka::config::ClientConfig;
+use rdkafka::message::{Header, OwnedHeaders};
 use rdkafka::producer::{FutureProducer, FutureRecord, Producer};
 use rdkafka::util::Timeout;
 use std::time::Duration;
@@ -15,7 +17,6 @@ impl EventProducer {
     pub fn new(config: &Config) -> Result<Self> {
         let producer: FutureProducer = ClientConfig::new()
             .set("bootstrap.servers", config.kafka_brokers())
-            .set("transactional.id", config.transactional_id())
             .set("enable.idempotence", "true")
             .set("acks", "all")
             .set("linger.ms", "5")
@@ -26,10 +27,10 @@ impl EventProducer {
             .create()
             .context("Failed to create Kafka producer")?;
 
-        producer.init_transactions(Timeout::from(Duration::from_secs(10)))
-            .context("Failed to initialize transactions")?;
-
-        info!("Kafka producer initialized with transactional ID: {}", config.transactional_id());
+        info!(
+            topic = %config.kafka_topic(),
+            "Idempotent Kafka producer initialized"
+        );
 
         Ok(Self {
             producer,
@@ -39,25 +40,32 @@ impl EventProducer {
 
     pub async fn send_event(&self, event: &CryptanalyticEvent) -> Result<()> {
         let key = event.event_id.to_string();
-        let payload = serde_json::to_vec(event)
-            .context("Failed to serialize event")?;
-
-        self.producer.begin_transaction()
-            .context("Failed to begin transaction")?;
+        let payload = event.to_proto().encode_to_vec();
+        let headers = OwnedHeaders::new().insert(Header {
+            key: "content-type",
+            value: Some("application/x-protobuf"),
+        });
 
         let record = FutureRecord::to(&self.topic)
             .key(&key)
-            .payload(&payload);
+            .payload(&payload)
+            .headers(headers);
 
-        self.producer.send(record, Timeout::from(Duration::from_secs(10)))
+        self.producer
+            .send(record, Timeout::from(Duration::from_secs(10)))
             .await
             .map_err(|(e, _)| e)
             .context("Failed to send event to Kafka")?;
 
-        self.producer.commit_transaction(Timeout::from(Duration::from_secs(10)))
-            .context("Failed to commit transaction")?;
-
         debug!(event_id = %event.event_id, "Event sent to Kafka");
+        Ok(())
+    }
+
+    pub fn check_ready(&self) -> Result<()> {
+        self.producer
+            .client()
+            .fetch_metadata(Some(&self.topic), Timeout::from(Duration::from_secs(2)))
+            .context("Kafka metadata probe failed")?;
         Ok(())
     }
 

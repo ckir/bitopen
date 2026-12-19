@@ -1,10 +1,17 @@
-use ingestion_service::{models::Config, dedup::DedupEngine, kafka_producer::EventProducer};
 use anyhow::Result;
 use clap::Parser;
+use ingestion_service::{
+    dedup::DedupEngine,
+    http::{serve_http, Metrics},
+    kafka_producer::EventProducer,
+    models::Config,
+};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio::signal;
+use tokio::task::JoinSet;
 use tracing::{error, info, warn};
 
 #[derive(Parser, Debug)]
@@ -24,31 +31,41 @@ async fn main() -> Result<()> {
         .init();
 
     let args = Args::parse();
+    let config_path = if args.config_path.is_empty() {
+        None
+    } else {
+        Some(args.config_path.as_str())
+    };
 
-    if !args.config_path.is_empty() {
-        std::env::set_var("CONFIG_PATH", &args.config_path);
-    }
-
-    let config = Config::load()?;
+    let config = Config::load(config_path)?;
     info!("Configuration loaded");
 
-    let dedup = Arc::new(DedupEngine::new(config.dedup.clone()));
+    let dedup = Arc::new(DedupEngine::new(config.dedup.clone())?);
     let producer = Arc::new(EventProducer::new(&config)?);
+    let metrics = Arc::new(Metrics::default());
+
+    let http_producer = Some(producer.clone());
+    let http_metrics = metrics.clone();
+    tokio::spawn(async move {
+        if let Err(e) = serve_http("0.0.0.0:9090", http_producer, http_metrics).await {
+            error!(error = %e, "HTTP health/metrics server exited");
+        }
+    });
 
     info!("Starting ingestion service");
 
-    let sources = vec![
-        ("arXiv", Box::new(ingestion_service::arxiv::ArxivClient::new(config.sources.arxiv.clone())?) as Box<dyn SourceClient + Send + Sync>),
-        ("ePrint", Box::new(ingestion_service::eprint::EprintClient::new(config.sources.eprint.clone())?) as Box<dyn SourceClient + Send + Sync>),
-        ("NIST", Box::new(ingestion_service::nist::NistClient::new(config.sources.nist.clone())?) as Box<dyn SourceClient + Send + Sync>),
-        ("GitHub", Box::new(ingestion_service::github::GithubClient::new(config.sources.github.clone())?) as Box<dyn SourceClient + Send + Sync>),
-        ("Twitter", Box::new(ingestion_service::twitter::TwitterClient::new(config.sources.twitter.clone())?) as Box<dyn SourceClient + Send + Sync>),
+    let sources: Vec<(&'static str, Arc<dyn SourceClient + Send + Sync>)> = vec![
+        ("arXiv", Arc::new(ingestion_service::arxiv::ArxivClient::new(config.sources.arxiv.clone())?)),
+        ("ePrint", Arc::new(ingestion_service::eprint::EprintClient::new(config.sources.eprint.clone())?)),
+        ("NIST", Arc::new(ingestion_service::nist::NistClient::new(config.sources.nist.clone())?)),
+        ("GitHub", Arc::new(ingestion_service::github::GithubClient::new(config.sources.github.clone())?)),
+        ("Twitter", Arc::new(ingestion_service::twitter::TwitterClient::new(config.sources.twitter.clone())?)),
     ];
 
     if args.once {
-        run_once(&sources, &dedup, &producer).await?;
+        run_once(&sources, &dedup, &producer, &metrics).await?;
     } else {
-        run_continuous(&sources, &dedup, &producer, config.polling_interval()).await?;
+        run_continuous(&sources, &dedup, &producer, &metrics, config.polling_interval()).await?;
     }
 
     info!("Shutting down ingestion service");
@@ -103,27 +120,56 @@ impl SourceClient for ingestion_service::twitter::TwitterClient {
     fn name(&self) -> &str { "Twitter" }
 }
 
-async fn run_once(
-    sources: &[(&str, Box<dyn SourceClient + Send + Sync>)],
+async fn poll_all_sources(
+    sources: &[(&'static str, Arc<dyn SourceClient + Send + Sync>)],
     dedup: &Arc<DedupEngine>,
     producer: &Arc<EventProducer>,
-) -> Result<()> {
-    info!("Running single ingestion cycle");
-
+    metrics: &Arc<Metrics>,
+) {
+    let mut join_set = JoinSet::new();
     for (name, client) in sources {
-        match fetch_and_process(name, client, dedup, producer).await {
-            Ok(count) => info!(source = name, events = count, "Ingestion cycle complete"),
-            Err(e) => error!(source = name, error = %e, "Ingestion cycle failed"),
-        }
+        let name = *name;
+        let client = client.clone();
+        let dedup = dedup.clone();
+        let producer = producer.clone();
+        let metrics = metrics.clone();
+        join_set.spawn(async move {
+            let res = fetch_and_process(client.as_ref(), &dedup, &producer, &metrics).await;
+            (name, res)
+        });
     }
 
+    while let Some(joined) = join_set.join_next().await {
+        match joined {
+            Ok((name, Ok(count))) => info!(source = name, events = count, "Ingestion cycle complete"),
+            Ok((name, Err(e))) => {
+                metrics.poll_errors.fetch_add(1, Ordering::Relaxed);
+                error!(source = name, error = %e, "Ingestion cycle failed");
+            }
+            Err(e) => {
+                metrics.poll_errors.fetch_add(1, Ordering::Relaxed);
+                error!(error = %e, "Source polling task panicked");
+            }
+        }
+    }
+}
+
+async fn run_once(
+    sources: &[(&'static str, Arc<dyn SourceClient + Send + Sync>)],
+    dedup: &Arc<DedupEngine>,
+    producer: &Arc<EventProducer>,
+    metrics: &Arc<Metrics>,
+) -> Result<()> {
+    info!("Running single ingestion cycle");
+    poll_all_sources(sources, dedup, producer, metrics).await;
     Ok(())
 }
 
 async fn run_continuous(
-    sources: &[(&str, Box<dyn SourceClient + Send + Sync>)],
+    sources: &[(&'static str, Arc<dyn SourceClient + Send + Sync>)],
     dedup: &Arc<DedupEngine>,
     producer: &Arc<EventProducer>,
+    metrics: &Arc<Metrics>,
     interval: std::time::Duration,
 ) -> Result<()> {
     let mut interval_timer = tokio::time::interval(interval);
@@ -133,12 +179,7 @@ async fn run_continuous(
         tokio::select! {
             _ = interval_timer.tick() => {
                 info!("Starting scheduled ingestion cycle");
-                for (name, client) in sources {
-                    match fetch_and_process(name, client, dedup, producer).await {
-                        Ok(count) => info!(source = name, events = count, "Ingestion cycle complete"),
-                        Err(e) => error!(source = name, error = %e, "Ingestion cycle failed"),
-                    }
-                }
+                poll_all_sources(sources, dedup, producer, metrics).await;
             }
             _ = &mut shutdown => {
                 info!("Shutdown signal received");
@@ -151,20 +192,28 @@ async fn run_continuous(
 }
 
 async fn fetch_and_process(
-    name: &str,
-    client: &Box<dyn SourceClient + Send + Sync>,
+    client: &dyn SourceClient,
     dedup: &Arc<DedupEngine>,
     producer: &Arc<EventProducer>,
+    metrics: &Arc<Metrics>,
 ) -> Result<usize> {
     let events = client.fetch().await?;
     let mut sent = 0;
 
     for event in events {
-        if let Some(deduped) = dedup.process(event).await {
-            if let Err(e) = producer.send_event(&deduped).await {
-                warn!(event_id = %deduped.event_id, error = %e, "Failed to send event");
-            } else {
+        if dedup.is_duplicate(&event).await {
+            metrics.events_deduplicated.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
+        match producer.send_event(&event).await {
+            Ok(()) => {
+                dedup.record(&event).await;
+                metrics.events_ingested.fetch_add(1, Ordering::Relaxed);
                 sent += 1;
+            }
+            Err(e) => {
+                metrics.events_failed.fetch_add(1, Ordering::Relaxed);
+                warn!(event_id = %event.event_id, error = %e, "Failed to send event");
             }
         }
     }
