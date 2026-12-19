@@ -81,7 +81,11 @@ impl NistClient {
         let abstract_text = format!("NIST PQC mailing list entry: {}", title);
         let published_at = Utc::now().timestamp_millis();
 
-        let curves = self.extract_curves(&title, &abstract_text);
+        let combined = format!("{} {}", title, abstract_text);
+        let curves: Vec<String> = crate::extractor::extract_curves(&combined)
+            .into_iter()
+            .map(|c| c.as_str_name().to_string())
+            .collect();
         let claim_type = ClaimType::NistMilestone;
         let (claimed_constant, previous_constant) = (None, None);
 
@@ -97,30 +101,5 @@ impl NistClient {
             claimed_constant,
             previous_constant,
         ))
-    }
-
-    fn extract_curves(&self, title: &str, abstract_text: &str) -> Vec<String> {
-        let mut curves = Vec::new();
-        let text = format!("{} {}", title, abstract_text).to_lowercase();
-
-        let curve_keywords = [
-            "p-256", "p-384", "p-521",
-            "nist p-256", "nist p-384", "nist p-521",
-            "ml-kem", "ml-dsa", "slh-dsa", "falcon", "sphincs",
-        ];
-
-        for curve in &curve_keywords {
-            if text.contains(curve) {
-                curves.push(curve.to_uppercase().replace("NIST ", "P-").replace("ML-", "ML-"));
-            }
-        }
-
-        if curves.is_empty() {
-            curves.push("P-256".to_string());
-            curves.push("P-384".to_string());
-        }
-
-        curves.dedup();
-        curves
     }
 }

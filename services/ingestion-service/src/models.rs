@@ -98,6 +98,49 @@ impl CryptanalyticEvent {
             metadata: HashMap::new(),
         }
     }
+
+    pub fn to_proto(&self) -> crate::proto::CryptanalyticEvent {
+        let target_curve = self
+            .curves
+            .first()
+            .and_then(|c| crate::extractor::extract_curves(c).into_iter().next())
+            .unwrap_or(crate::proto::Curve::Unspecified);
+
+        let proto_source = match self.source {
+            Source::Arxiv => crate::proto::Source::Arxiv,
+            Source::Eprint => crate::proto::Source::Eprint,
+            Source::Nist => crate::proto::Source::Nist,
+            Source::Github => crate::proto::Source::Github,
+            Source::Twitter => crate::proto::Source::Twitter,
+            Source::Unknown => crate::proto::Source::Unspecified,
+        };
+
+        let proto_claim = match self.claim_type {
+            ClaimType::BoundImprovement => crate::proto::ClaimType::BoundImprovement,
+            ClaimType::PracticalAttack => crate::proto::ClaimType::PracticalAttack,
+            ClaimType::Implementation => crate::proto::ClaimType::ImplementationFlaw,
+            ClaimType::NistMilestone => crate::proto::ClaimType::NistMilestone,
+            ClaimType::Other(_) => crate::proto::ClaimType::Other,
+        };
+
+        crate::proto::CryptanalyticEvent {
+            event_id: self.event_id.to_string(),
+            source: proto_source as i32,
+            title: self.title.clone(),
+            summary: self.abstract_text.clone(),
+            url: self.url.clone(),
+            published_at: Some(prost_types::Timestamp {
+                seconds: self.published_at,
+                nanos: 0,
+            }),
+            target_curve: target_curve as i32,
+            claim_type: proto_claim as i32,
+            claimed_constant: self.claimed_constant,
+            previous_constant: self.previous_constant,
+            credibility_score: 0.0,
+            metadata: self.metadata.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,4 +1,9 @@
+pub mod proto {
+    include!(concat!(env!("OUT_DIR"), "/crypto_risk.v1.rs"));
+}
+
 pub mod models;
+pub mod extractor;
 pub mod config;
 pub mod dedup;
 pub mod arxiv;

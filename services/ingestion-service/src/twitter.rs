@@ -132,9 +132,17 @@ impl TwitterClient {
 
         let authors = vec![format!("twitter:{}", tweet.author_id)];
 
-        let curves = self.extract_curves(&tweet.text);
-        let claim_type = self.classify_claim(&tweet.text);
-        let (claimed_constant, previous_constant) = self.extract_constants(&tweet.text);
+        if !crate::extractor::is_relevant(&tweet.text) {
+            return None;
+        }
+
+        let curves: Vec<String> = crate::extractor::extract_curves(&tweet.text)
+            .into_iter()
+            .map(|c| c.as_str_name().to_string())
+            .collect();
+        let claim_type = crate::extractor::classify_claim(&tweet.text);
+        let claimed_constant = crate::extractor::extract_l_constant(&tweet.text);
+        let previous_constant = None;
 
         Some(CryptanalyticEvent::new(
             Source::Twitter,
@@ -148,74 +156,5 @@ impl TwitterClient {
             claimed_constant,
             previous_constant,
         ))
-    }
-
-    fn extract_curves(&self, text: &str) -> Vec<String> {
-        let mut curves = Vec::new();
-        let text_lower = text.to_lowercase();
-
-        let curve_keywords = [
-            "secp256k1", "p-256", "p-384", "p-521",
-            "nist p-256", "nist p-384", "nist p-521",
-            "ed25519", "curve25519", "bn254", "bls12-381",
-        ];
-
-        for curve in &curve_keywords {
-            if text_lower.contains(curve) {
-                curves.push(curve.to_uppercase().replace("NIST ", "P-"));
-            }
-        }
-
-        if curves.is_empty() {
-            curves.push("secp256k1".to_string());
-            curves.push("P-256".to_string());
-        }
-
-        curves.dedup();
-        curves
-    }
-
-    fn classify_claim(&self, text: &str) -> ClaimType {
-        let text_lower = text.to_lowercase();
-
-        if text_lower.contains("break") || text_lower.contains("attack") || text_lower.contains("vuln") {
-            ClaimType::PracticalAttack
-        } else if text_lower.contains("implementation") || text_lower.contains("code") || text_lower.contains("poc") {
-            ClaimType::Implementation
-        } else if text_lower.contains("bound") || text_lower.contains("l[1/2]") || text_lower.contains("constant") {
-            ClaimType::BoundImprovement
-        } else {
-            ClaimType::Other("social".to_string())
-        }
-    }
-
-    fn extract_constants(&self, text: &str) -> (Option<f64>, Option<f64>) {
-        let claimed = Self::find_constant(text, &["c =", "constant", "l[1/2", "l_q[1/2"]);
-        let previous = Self::find_constant(text, &["previous", "was", "from", "improved from"]);
-
-        (claimed, previous)
-    }
-
-    fn find_constant(text: &str, keywords: &[&str]) -> Option<f64> {
-        let text_lower = text.to_lowercase();
-
-        for keyword in keywords {
-            if let Some(pos) = text_lower.find(keyword) {
-                let after = &text[pos + keyword.len()..];
-                if let Some(num_str) = Self::extract_number(after) {
-                    if let Ok(val) = num_str.parse::<f64>() {
-                        return Some(val);
-                    }
-                }
-            }
-        }
-
-        None
-    }
-
-    fn extract_number(text: &str) -> Option<&str> {
-        let start = text.find(|c: char| c.is_ascii_digit() || c == '.')?;
-        let end = text[start..].find(|c: char| !c.is_ascii_digit() && c != '.')?;
-        Some(&text[start..start + end])
     }
 }

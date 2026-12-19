@@ -81,9 +81,18 @@ impl EprintClient {
             .map(|a| vec![a])
             .unwrap_or_default();
 
-        let curves = self.extract_curves(&title, &abstract_text);
-        let claim_type = self.classify_claim(&title, &abstract_text);
-        let (claimed_constant, previous_constant) = self.extract_constants(&title, &abstract_text);
+        let combined = format!("{} {}", title, abstract_text);
+        if !crate::extractor::is_relevant(&combined) {
+            return None;
+        }
+
+        let curves: Vec<String> = crate::extractor::extract_curves(&combined)
+            .into_iter()
+            .map(|c| c.as_str_name().to_string())
+            .collect();
+        let claim_type = crate::extractor::classify_claim(&combined);
+        let claimed_constant = crate::extractor::extract_l_constant(&combined);
+        let previous_constant = None;
 
         Some(CryptanalyticEvent::new(
             Source::Eprint,
@@ -97,78 +106,5 @@ impl EprintClient {
             claimed_constant,
             previous_constant,
         ))
-    }
-
-    fn extract_curves(&self, title: &str, abstract_text: &str) -> Vec<String> {
-        let mut curves = Vec::new();
-        let text = format!("{} {}", title, abstract_text).to_lowercase();
-
-        let curve_keywords = [
-            "secp256k1", "p-256", "p-384", "p-521",
-            "nist p-256", "nist p-384", "nist p-521",
-            "ed25519", "curve25519", "bn254", "bls12-381",
-        ];
-
-        for curve in &curve_keywords {
-            if text.contains(curve) {
-                curves.push(curve.to_uppercase().replace("NIST ", "P-"));
-            }
-        }
-
-        if curves.is_empty() {
-            curves.push("secp256k1".to_string());
-            curves.push("P-256".to_string());
-        }
-
-        curves.dedup();
-        curves
-    }
-
-    fn classify_claim(&self, title: &str, abstract_text: &str) -> ClaimType {
-        let text = format!("{} {}", title, abstract_text).to_lowercase();
-
-        if text.contains("practical attack") || text.contains("break") || text.contains("vulnerability") {
-            ClaimType::PracticalAttack
-        } else if text.contains("implementation") || text.contains("implemented") || text.contains("code") {
-            ClaimType::Implementation
-        } else if text.contains("bound") || text.contains("l[1/2]") || text.contains("constant") {
-            ClaimType::BoundImprovement
-        } else if text.contains("nist") && (text.contains("pqc") || text.contains("standard")) {
-            ClaimType::NistMilestone
-        } else {
-            ClaimType::Other("unknown".to_string())
-        }
-    }
-
-    fn extract_constants(&self, title: &str, abstract_text: &str) -> (Option<f64>, Option<f64>) {
-        let text = format!("{} {}", title, abstract_text);
-
-        let claimed = Self::find_constant(&text, &["c =", "constant", "l[1/2", "l_q[1/2"]);
-        let previous = Self::find_constant(&text, &["previous", "was", "from", "improved from"]);
-
-        (claimed, previous)
-    }
-
-    fn find_constant(text: &str, keywords: &[&str]) -> Option<f64> {
-        let text_lower = text.to_lowercase();
-
-        for keyword in keywords {
-            if let Some(pos) = text_lower.find(keyword) {
-                let after = &text[pos + keyword.len()..];
-                if let Some(num_str) = Self::extract_number(after) {
-                    if let Ok(val) = num_str.parse::<f64>() {
-                        return Some(val);
-                    }
-                }
-            }
-        }
-
-        None
-    }
-
-    fn extract_number(text: &str) -> Option<&str> {
-        let start = text.find(|c: char| c.is_ascii_digit() || c == '.')?;
-        let end = text[start..].find(|c: char| !c.is_ascii_digit() && c != '.')?;
-        Some(&text[start..start + end])
     }
 }

@@ -129,8 +129,16 @@ impl GithubClient {
 
         let authors = vec!["GitHub Security".to_string()];
 
-        let curves = self.extract_curves(&advisory.summary, &advisory.description);
-        let claim_type = self.classify_claim(&advisory.summary, &advisory.description);
+        let combined = format!("{} {}", advisory.summary, advisory.description);
+        if !crate::extractor::is_relevant(&combined) {
+            return None;
+        }
+
+        let curves: Vec<String> = crate::extractor::extract_curves(&combined)
+            .into_iter()
+            .map(|c| c.as_str_name().to_string())
+            .collect();
+        let claim_type = crate::extractor::classify_claim(&combined);
         let (claimed_constant, previous_constant) = (None, None);
 
         Some(CryptanalyticEvent::new(
@@ -145,42 +153,5 @@ impl GithubClient {
             claimed_constant,
             previous_constant,
         ))
-    }
-
-    fn extract_curves(&self, title: &str, abstract_text: &str) -> Vec<String> {
-        let mut curves = Vec::new();
-        let text = format!("{} {}", title, abstract_text).to_lowercase();
-
-        let curve_keywords = [
-            "secp256k1", "p-256", "p-384", "p-521",
-            "nist p-256", "nist p-384", "nist p-521",
-            "ed25519", "curve25519", "bn254", "bls12-381",
-        ];
-
-        for curve in &curve_keywords {
-            if text.contains(curve) {
-                curves.push(curve.to_uppercase().replace("NIST ", "P-"));
-            }
-        }
-
-        if curves.is_empty() {
-            curves.push("secp256k1".to_string());
-            curves.push("P-256".to_string());
-        }
-
-        curves.dedup();
-        curves
-    }
-
-    fn classify_claim(&self, title: &str, abstract_text: &str) -> ClaimType {
-        let text = format!("{} {}", title, abstract_text).to_lowercase();
-
-        if text.contains("vulnerability") || text.contains("exploit") || text.contains("break") {
-            ClaimType::PracticalAttack
-        } else if text.contains("implementation") || text.contains("bug") || text.contains("flaw") {
-            ClaimType::Implementation
-        } else {
-            ClaimType::Other("advisory".to_string())
-        }
     }
 }
