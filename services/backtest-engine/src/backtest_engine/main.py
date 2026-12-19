@@ -20,6 +20,7 @@ from .strategies import (
     CombinedStrategy,
 )
 from .ray_runner import DistributedBacktestEngine
+from .grpc_server import DEFAULT_GRPC_PORT, create_grpc_server
 
 
 # Configure structured logging
@@ -82,7 +83,22 @@ class BacktestService:
             {
                 "name": "Combined",
                 "class": "CombinedStrategy",
-                "params": {},
+                "params": {
+                    "strategies": [
+                        {
+                            "class": "EventDrivenMomentumStrategy",
+                            "params": {"entry_threshold": 0.3, "exit_threshold": 0.1, "position_size": 0.1},
+                        },
+                        {
+                            "class": "MigrationArbitrageStrategy",
+                            "params": {"nist_milestone_weight": 0.1, "min_confidence": 0.7},
+                        },
+                        {
+                            "class": "TailHedgingStrategy",
+                            "params": {"hedge_ratio": 0.5, "rebalance_threshold": 0.01},
+                        },
+                    ]
+                },
             },
         ]
         
@@ -136,18 +152,24 @@ async def main():
     # Start Prometheus metrics server
     start_http_server(settings.metrics_port)
     logger.info("Metrics server started", port=settings.metrics_port)
-    
+
+    grpc_server, bound_port = await create_grpc_server(port=DEFAULT_GRPC_PORT)
+    await grpc_server.start()
+    logger.info("gRPC server started", port=bound_port)
+
     service = BacktestService()
-    
+
     # Handle shutdown signals
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, service.shutdown)
-    
+
     try:
         await service.run_scheduled_backtests()
     except asyncio.CancelledError:
         pass
+    finally:
+        await grpc_server.stop(grace=5)
     finally:
         service.shutdown()
         logger.info("Backtest service stopped")

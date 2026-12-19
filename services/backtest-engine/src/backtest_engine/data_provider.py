@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from typing import Optional, List
 import pandas as pd
-import numpy as np
+from sqlalchemy import create_engine, text
 
 from .data import Signal, MarketData
 from .config import BacktestConfig
@@ -46,22 +46,41 @@ class SignalProvider:
         ]
 
     def _load_signals(self):
-        """Load signals from database or generate synthetic"""
-        # Generate synthetic signals for testing
-        np.random.seed(42)
-        base_date = datetime(2026, 1, 1)
-        for i in range(100):
-            self._signal_cache.append(Signal(
-                signal_id=f"sig-{i}",
-                timestamp=base_date + timedelta(days=i * 3.65),
-                curve="secp256k1" if i % 2 == 0 else "p256",
-                break_prob_1y=max(0, min(1, 0.1 + np.random.normal(0, 0.15))),
-                break_prob_5y=max(0, min(1, 0.05 + np.random.normal(0, 0.1))),
-                expected_constant=2.8 + np.random.normal(0, 0.3),
-                confidence=max(0.3, min(1, 0.7 + np.random.normal(0, 0.15))),
-                evidence_ids=[f"ev-{i}-{j}" for j in range(np.random.randint(1, 4))],
-                model_version="heuristic-v1"
-            ))
+        """Load signals from TimescaleDB `signals` table."""
+        engine = create_engine(self.config.timescaledb_url)
+        query = text(
+            """
+            SELECT
+                signal_id,
+                timestamp,
+                curve,
+                break_prob_1y,
+                break_prob_5y,
+                expected_constant,
+                confidence,
+                evidence_ids,
+                model_version
+            FROM signals
+            ORDER BY timestamp ASC
+            """
+        )
+        with engine.connect() as conn:
+            rows = conn.execute(query).mappings().all()
+
+        self._signal_cache = [
+            Signal(
+                signal_id=str(row["signal_id"]),
+                timestamp=row["timestamp"],
+                curve=str(row["curve"]),
+                break_prob_1y=float(row["break_prob_1y"]),
+                break_prob_5y=float(row["break_prob_5y"]),
+                expected_constant=float(row["expected_constant"]),
+                confidence=float(row["confidence"]),
+                evidence_ids=list(row["evidence_ids"] or []),
+                model_version=str(row["model_version"]),
+            )
+            for row in rows
+        ]
         self._loaded = True
 
 
@@ -111,37 +130,36 @@ class MarketDataProvider:
         )
 
     def _load_market_data(self):
-        """Load market data from database or generate synthetic"""
-        # Generate synthetic market data for testing
-        np.random.seed(42)
-        dates = pd.date_range('2026-01-01', periods=365, freq='D')
-        
-        # BTC-USD
-        btc_returns = np.random.normal(0.0002, 0.015, 365)
-        btc_prices = 50000 * (1 + pd.Series(btc_returns, index=dates)).cumprod()
-        
-        # ETH-USD
-        eth_returns = np.random.normal(0.0003, 0.02, 365)
-        eth_prices = 3000 * (1 + pd.Series(eth_returns, index=dates)).cumprod()
-        
-        # QRL-USD
-        qrl_returns = np.random.normal(0.0001, 0.03, 365)
-        qrl_prices = 1.0 * (1 + pd.Series(qrl_returns, index=dates)).cumprod()
-        
-        # Combine into single DataFrame with symbol column
-        frames = []
-        for symbol, prices in [("BTC-USD", btc_prices), ("ETH-USD", eth_prices), ("QRL-USD", qrl_prices)]:
-            df = pd.DataFrame({
-                'open': prices * 0.999,
-                'high': prices * 1.005,
-                'low': prices * 0.995,
-                'close': prices,
-                'volume': np.random.uniform(1000, 10000, 365)
-            }, index=dates)
-            df['symbol'] = symbol
-            frames.append(df)
-        
-        self._market_cache = pd.concat(frames).sort_index()
+        """Load market data from TimescaleDB `market_ticks_1m` table."""
+        engine = create_engine(self.config.timescaledb_url)
+        query = text(
+            """
+            SELECT
+                timestamp,
+                symbol,
+                open,
+                high,
+                low,
+                close,
+                volume
+            FROM market_ticks_1m
+            ORDER BY timestamp ASC
+            """
+        )
+        with engine.connect() as conn:
+            rows = conn.execute(query).mappings().all()
+
+        if not rows:
+            self._market_cache = pd.DataFrame(
+                columns=["symbol", "open", "high", "low", "close", "volume"]
+            )
+            self._loaded = True
+            return
+
+        df = pd.DataFrame([dict(r) for r in rows])
+        df["timestamp"] = pd.to_datetime(df["timestamp"])
+        df = df.set_index("timestamp").sort_index()
+        self._market_cache = df
         self._loaded = True
 
 
