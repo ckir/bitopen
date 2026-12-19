@@ -2,26 +2,21 @@ package kafka
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/segmentio/kafka-go"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/crypto-risk/market-data-service/internal/models"
+	pb "github.com/crypto-risk/proto/crypto_risk/v1"
 )
 
 type MarketTickProducer struct {
-	writer    *kafka.Writer
-	logger    *zap.Logger
-	batchSize int
-	batchTimeout time.Duration
-	mu        sync.Mutex
-	buffer    []models.MarketTick
-	flushTimer *time.Timer
-	closed    bool
+	writer *kafka.Writer
+	logger *zap.Logger
 }
 
 func NewMarketTickProducer(brokers []string, topic string, batchSize int, batchTimeout time.Duration) *MarketTickProducer {
@@ -37,11 +32,8 @@ func NewMarketTickProducer(brokers []string, topic string, batchSize int, batchT
 	}
 
 	return &MarketTickProducer{
-		writer:       writer,
-		logger:       zap.NewNop(),
-		batchSize:    batchSize,
-		batchTimeout: batchTimeout,
-		buffer:       make([]models.MarketTick, 0, batchSize),
+		writer: writer,
+		logger: zap.NewNop(),
 	}
 }
 
@@ -50,90 +42,41 @@ func (p *MarketTickProducer) SetLogger(logger *zap.Logger) {
 }
 
 func (p *MarketTickProducer) Write(ctx context.Context, tick models.MarketTick) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.closed {
-		return fmt.Errorf("producer closed")
+	pbTick := &pb.MarketTick{
+		Symbol:    tick.Symbol,
+		Exchange:  string(tick.Exchange),
+		Timestamp: timestamppb.New(time.UnixMilli(tick.Timestamp)),
+		Bid:       tick.Bid,
+		Ask:       tick.Ask,
+		Last:      tick.Last,
+		Volume:    tick.Volume,
 	}
 
-	p.buffer = append(p.buffer, tick)
-
-	if len(p.buffer) >= p.batchSize {
-		return p.flushLocked(ctx)
+	data, err := proto.Marshal(pbTick)
+	if err != nil {
+		p.logger.Error("Failed to marshal market tick proto", zap.Error(err), zap.String("symbol", tick.Symbol))
+		return fmt.Errorf("failed to marshal market tick proto: %w", err)
 	}
 
-	// Start flush timer if not already running
-	if p.flushTimer == nil {
-		p.flushTimer = time.AfterFunc(p.batchTimeout, func() {
-			p.mu.Lock()
-			defer p.mu.Unlock()
-			if len(p.buffer) > 0 {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = p.flushLocked(ctx)
-			}
-		})
+	msg := kafka.Message{
+		Key:   []byte(tick.Symbol),
+		Value: data,
+		Time:  time.UnixMilli(tick.Timestamp),
 	}
 
-	return nil
-}
-
-func (p *MarketTickProducer) flushLocked(ctx context.Context) error {
-	if len(p.buffer) == 0 {
-		return nil
-	}
-
-	messages := make([]kafka.Message, len(p.buffer))
-	for i, tick := range p.buffer {
-		data, err := json.Marshal(tick)
-		if err != nil {
-			p.logger.Error("Failed to marshal market tick", zap.Error(err), zap.String("symbol", tick.Symbol))
-			continue
-		}
-		messages[i] = kafka.Message{
-			Key:   []byte(tick.Symbol),
-			Value: data,
-			Time:  time.UnixMilli(tick.Timestamp),
-		}
-	}
-
-	if err := p.writer.WriteMessages(ctx, messages...); err != nil {
-		p.logger.Error("Failed to write messages to Kafka", zap.Error(err), zap.Int("count", len(messages)))
+	if err := p.writer.WriteMessages(ctx, msg); err != nil {
+		p.logger.Error("Failed to write message to Kafka", zap.Error(err), zap.String("symbol", tick.Symbol))
 		return err
 	}
 
-	p.buffer = p.buffer[:0]
-	p.logger.Debug("Flushed market ticks to Kafka", zap.Int("count", len(messages)))
 	return nil
 }
 
 func (p *MarketTickProducer) Flush(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.flushLocked(ctx)
+	return nil
 }
 
 func (p *MarketTickProducer) Close() error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if p.closed {
-		return nil
-	}
-	p.closed = true
-
-	if p.flushTimer != nil {
-		p.flushTimer.Stop()
-	}
-
-	// Flush any remaining messages
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := p.flushLocked(ctx); err != nil {
-		p.logger.Error("Failed to flush on close", zap.Error(err))
-	}
-
 	return p.writer.Close()
 }
 

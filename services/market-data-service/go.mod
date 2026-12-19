@@ -3,6 +3,7 @@ module github.com/crypto-risk/market-data-service
 go 1.26.0
 
 require (
+	github.com/crypto-risk/proto v0.0.0
 	github.com/gorilla/websocket v1.5.1
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/prometheus/client_golang v1.25.0
@@ -10,7 +11,7 @@ require (
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/zap v1.26.0
-	google.golang.org/grpc v1.64.1
+	google.golang.org/grpc v1.86.0
 )
 
 require (
@@ -40,6 +41,8 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20240318140521-94a12d6c2237 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459 // indirect
+	google.golang.org/protobuf v1.36.12
 )
+
+replace github.com/crypto-risk/proto => ../../gen/go

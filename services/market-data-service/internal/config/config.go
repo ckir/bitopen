@@ -1,19 +1,24 @@
 package config
 
 import (
+	"strings"
 	"time"
 
 	"github.com/crypto-risk/market-data-service/internal/models"
 	"github.com/spf13/viper"
 )
 
-func Load() (*models.Config, error) {
+func Load(configPath ...string) (*models.Config, error) {
 	v := viper.New()
-	v.SetConfigName("config")
-	v.SetConfigType("yaml")
-	v.AddConfigPath(".")
-	v.AddConfigPath("./config")
-	v.AddConfigPath("/etc/market-data-service")
+	if len(configPath) > 0 && configPath[0] != "" {
+		v.SetConfigFile(configPath[0])
+	} else {
+		v.SetConfigName("config")
+		v.SetConfigType("yaml")
+		v.AddConfigPath(".")
+		v.AddConfigPath("./config")
+		v.AddConfigPath("/etc/market-data-service")
+	}
 
 	// Set defaults
 	setDefaults(v)
@@ -26,8 +31,9 @@ func Load() (*models.Config, error) {
 	}
 
 	// Bind environment variables
-	v.AutomaticEnv()
 	v.SetEnvPrefix("MARKET_DATA")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
 
 	var cfg models.Config
 	if err := v.Unmarshal(&cfg); err != nil {

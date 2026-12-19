@@ -13,15 +13,24 @@ import (
 	"github.com/crypto-risk/market-data-service/internal/models"
 )
 
+type dbPool interface {
+	CopyFrom(ctx context.Context, tableName pgx.Identifier, columnNames []string, rowSrc pgx.CopyFromSource) (int64, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	Ping(ctx context.Context) error
+	Close()
+}
+
 type TimescaleDBStorage struct {
-	pool       *pgxpool.Pool
-	logger     *zap.Logger
-	batchSize  int
+	pool         dbPool
+	logger       *zap.Logger
+	batchSize    int
+	maxBuffer    int
 	batchTimeout time.Duration
-	mu         sync.Mutex
-	buffer     []models.MarketTick
-	flushTimer *time.Timer
-	closed     bool
+	mu           sync.Mutex
+	buffer       []models.MarketTick
+	flushTimer   *time.Timer
+	closed       bool
+	onFlush      func([]models.MarketTick)
 }
 
 func NewTimescaleDBStorage(url string, poolSize, batchSize int, batchTimeout time.Duration) (*TimescaleDBStorage, error) {
@@ -48,16 +57,23 @@ func NewTimescaleDBStorage(url string, poolSize, batchSize int, batchTimeout tim
 	}
 
 	return &TimescaleDBStorage{
-		pool:          pool,
-		logger:        zap.NewNop(),
-		batchSize:     batchSize,
-		batchTimeout:  batchTimeout,
-		buffer:        make([]models.MarketTick, 0, batchSize),
+		pool:         pool,
+		logger:       zap.NewNop(),
+		batchSize:    batchSize,
+		maxBuffer:    10 * batchSize,
+		batchTimeout: batchTimeout,
+		buffer:       make([]models.MarketTick, 0, batchSize),
 	}, nil
 }
 
 func (s *TimescaleDBStorage) SetLogger(logger *zap.Logger) {
 	s.logger = logger
+}
+
+func (s *TimescaleDBStorage) SetOnFlush(fn func([]models.MarketTick)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onFlush = fn
 }
 
 func (s *TimescaleDBStorage) Write(ctx context.Context, tick models.MarketTick) error {
@@ -66,6 +82,12 @@ func (s *TimescaleDBStorage) Write(ctx context.Context, tick models.MarketTick) 
 
 	if s.closed {
 		return fmt.Errorf("storage closed")
+	}
+
+	if s.maxBuffer > 0 && len(s.buffer) >= s.maxBuffer {
+		drop := len(s.buffer) - s.maxBuffer + 1
+		s.buffer = append(s.buffer[:0], s.buffer[drop:]...)
+		s.logger.Warn("Dropping oldest ticks due to buffer cap", zap.Int("dropped", drop), zap.Int("maxBuffer", s.maxBuffer))
 	}
 
 	s.buffer = append(s.buffer, tick)
@@ -78,10 +100,14 @@ func (s *TimescaleDBStorage) Write(ctx context.Context, tick models.MarketTick) 
 		s.flushTimer = time.AfterFunc(s.batchTimeout, func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if len(s.buffer) > 0 {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = s.flushLocked(ctx)
+			s.flushTimer = nil
+			if s.closed || len(s.buffer) == 0 {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.flushLocked(ctx); err != nil {
+				s.logger.Error("Failed to flush market ticks on timer", zap.Error(err))
 			}
 		})
 	}
@@ -90,50 +116,42 @@ func (s *TimescaleDBStorage) Write(ctx context.Context, tick models.MarketTick) 
 }
 
 func (s *TimescaleDBStorage) flushLocked(ctx context.Context) error {
+	if s.flushTimer != nil {
+		s.flushTimer.Stop()
+		s.flushTimer = nil
+	}
+
 	if len(s.buffer) == 0 {
 		return nil
 	}
 
-	// Use COPY for efficient bulk insert
-	tx, err := s.pool.Begin(ctx)
+	rows := s.buffer
+	_, err := s.pool.CopyFrom(
+		ctx,
+		pgx.Identifier{"market_ticks"},
+		[]string{"symbol", "timestamp", "bid", "ask", "last", "volume", "open_interest", "exchange"},
+		pgx.CopyFromSlice(len(rows), func(i int) ([]any, error) {
+			t := rows[i]
+			return []any{
+				t.Symbol,
+				time.UnixMilli(t.Timestamp).UTC(),
+				t.Bid,
+				t.Ask,
+				t.Last,
+				t.Volume,
+				float64(0),
+				string(t.Exchange),
+			}, nil
+		}),
+	)
 	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
-	// Prepare COPY statement
-	copyStmt := `COPY market_ticks (timestamp, symbol, exchange, last, volume, bid, ask, bid_size, ask_size) FROM STDIN`
-	_, err = tx.Conn().Exec(ctx, copyStmt)
-	if err != nil {
-		return fmt.Errorf("failed to start COPY: %w", err)
+		return fmt.Errorf("failed to CopyFrom market_ticks: %w", err)
 	}
 
-	for _, tick := range s.buffer {
-		_, err = tx.Conn().Exec(ctx,
-			`INSERT INTO market_ticks (timestamp, symbol, exchange, last, volume, bid, ask, bid_size, ask_size)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-			ON CONFLICT DO NOTHING`,
-			time.UnixMilli(tick.Timestamp),
-			tick.Symbol,
-			string(tick.Exchange),
-			tick.Last,
-			tick.Volume,
-			tick.Bid,
-			tick.Ask,
-			tick.BidSize,
-			tick.AskSize,
-		)
-		if err != nil {
-			s.logger.Error("Failed to insert market tick", zap.Error(err), zap.String("symbol", tick.Symbol))
-			continue
-		}
+	s.logger.Debug("Flushed market ticks to TimescaleDB", zap.Int("count", len(rows)))
+	if s.onFlush != nil {
+		s.onFlush(rows)
 	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
-	}
-
-	s.logger.Debug("Flushed market ticks to TimescaleDB", zap.Int("count", len(s.buffer)))
 	s.buffer = s.buffer[:0]
 	return nil
 }
@@ -148,7 +166,7 @@ func (s *TimescaleDBStorage) QueryOHLCV(ctx context.Context, symbol string, exch
 	intervalStr := fmt.Sprintf("%d seconds", int(bucketInterval.Seconds()))
 
 	query := `
-		SELECT time_bucket($1, to_timestamp(timestamp/1000)) AS bucket,
+		SELECT time_bucket($1, timestamp) AS bucket,
 		       symbol, exchange,
 		       first(last, timestamp) AS open,
 		       max(last) AS high,
@@ -168,8 +186,8 @@ func (s *TimescaleDBStorage) QueryOHLCV(ctx context.Context, symbol string, exch
 		intervalStr,
 		symbol,
 		string(exchange),
-		bucketStart.UnixMilli(),
-		bucketEnd.UnixMilli(),
+		bucketStart,
+		bucketEnd,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query OHLCV: %w", err)
@@ -179,9 +197,11 @@ func (s *TimescaleDBStorage) QueryOHLCV(ctx context.Context, symbol string, exch
 	var results []models.OHLCV
 	for rows.Next() {
 		var o models.OHLCV
-		if err := rows.Scan(&o.Bucket, &o.Symbol, &o.Exchange, &o.Open, &o.High, &o.Low, &o.Close, &o.Volume); err != nil {
+		var bucketTime time.Time
+		if err := rows.Scan(&bucketTime, &o.Symbol, &o.Exchange, &o.Open, &o.High, &o.Low, &o.Close, &o.Volume); err != nil {
 			return nil, fmt.Errorf("failed to scan OHLCV row: %w", err)
 		}
+		o.Bucket = bucketTime.UnixMilli()
 		results = append(results, o)
 	}
 
@@ -203,8 +223,8 @@ func (s *TimescaleDBStorage) QueryTicks(ctx context.Context, symbol string, exch
 	rows, err := s.pool.Query(ctx, query,
 		symbol,
 		string(exchange),
-		start.UnixMilli(),
-		end.UnixMilli(),
+		start,
+		end,
 		limit,
 	)
 	if err != nil {
@@ -215,12 +235,12 @@ func (s *TimescaleDBStorage) QueryTicks(ctx context.Context, symbol string, exch
 	var results []models.MarketTick
 	for rows.Next() {
 		var tick models.MarketTick
-		var ts int64
+		var ts time.Time
 		var exch string
 		if err := rows.Scan(&ts, &tick.Symbol, &exch, &tick.Last, &tick.Volume, &tick.Bid, &tick.Ask, &tick.BidSize, &tick.AskSize); err != nil {
 			return nil, fmt.Errorf("failed to scan tick row: %w", err)
 		}
-		tick.Timestamp = ts
+		tick.Timestamp = ts.UnixMilli()
 		tick.Exchange = models.Exchange(exch)
 		results = append(results, tick)
 	}

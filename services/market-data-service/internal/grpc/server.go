@@ -4,194 +4,229 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/health"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/crypto-risk/market-data-service/internal/models"
-	"github.com/crypto-risk/market-data-service/internal/storage"
+	pb "github.com/crypto-risk/proto/crypto_risk/v1"
 )
 
-// MarketDataServer provides gRPC API for market data queries
+// Storage defines the storage operations needed by the gRPC server.
+type Storage interface {
+	QueryOHLCV(ctx context.Context, symbol string, exchange models.Exchange, bucketStart, bucketEnd time.Time, bucketInterval time.Duration) ([]models.OHLCV, error)
+	QueryTicks(ctx context.Context, symbol string, exchange models.Exchange, start, end time.Time, limit int) ([]models.MarketTick, error)
+	Query(ctx context.Context, query string, args ...interface{}) (pgx.Rows, error)
+	Ping(ctx context.Context) error
+}
+
+// MarketDataServer provides gRPC API for market data queries.
 type MarketDataServer struct {
-	storage *storage.TimescaleDBStorage
+	pb.UnimplementedMarketDataServiceServer
+	storage Storage
 	logger  *zap.Logger
 }
 
-// OHLCV represents Open-High-Low-Close-Volume data
-type OHLCV struct {
-	Bucket    int64
-	Symbol    string
-	Exchange  string
-	Open      float64
-	High      float64
-	Low       float64
-	Close     float64
-	Volume    float64
-}
-
-// MarketTick represents a single market tick
-type MarketTick struct {
-	Timestamp int64
-	Symbol    string
-	Exchange  string
-	Last      float64
-	Volume    float64
-	Bid       float64
-	Ask       float64
-	BidSize   float64
-	AskSize   float64
-}
-
-// SymbolInfo represents a trading symbol
-type SymbolInfo struct {
-	Symbol   string
-	Exchange string
-}
-
-func NewMarketDataServer(storage *storage.TimescaleDBStorage, logger *zap.Logger) *MarketDataServer {
+func NewMarketDataServer(storage Storage, logger *zap.Logger) *MarketDataServer {
 	return &MarketDataServer{
 		storage: storage,
 		logger:  logger,
 	}
 }
 
-func (s *MarketDataServer) GetOHLCV(ctx context.Context, symbol, exchange string, start, end time.Time, interval time.Duration) ([]OHLCV, error) {
-	ohlcv, err := s.storage.QueryOHLCV(ctx, symbol, models.Exchange(exchange), start, end, interval)
+func parseInterval(interval string) time.Duration {
+	switch interval {
+	case "1m", "":
+		return time.Minute
+	case "5m":
+		return 5 * time.Minute
+	case "15m":
+		return 15 * time.Minute
+	case "1h":
+		return time.Hour
+	case "4h":
+		return 4 * time.Hour
+	case "1d":
+		return 24 * time.Hour
+	default:
+		if d, err := time.ParseDuration(interval); err == nil && d > 0 {
+			return d
+		}
+		return time.Minute
+	}
+}
+
+func (s *MarketDataServer) GetOHLCV(ctx context.Context, req *pb.GetOHLCVRequest) (*pb.GetOHLCVResponse, error) {
+	end := time.Now()
+	if req.EndTime != nil {
+		end = req.EndTime.AsTime()
+	}
+	start := end.Add(-24 * time.Hour)
+	if req.StartTime != nil {
+		start = req.StartTime.AsTime()
+	}
+	interval := parseInterval(req.Interval)
+
+	ohlcv, err := s.storage.QueryOHLCV(ctx, req.Symbol, models.Exchange(req.Exchange), start, end, interval)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query OHLCV: %w", err)
+		return nil, status.Errorf(codes.Internal, "failed to query OHLCV: %v", err)
 	}
 
-	var result []OHLCV
+	bars := make([]*pb.OHLCVBar, 0, len(ohlcv))
 	for _, o := range ohlcv {
-		result = append(result, OHLCV{
-			Bucket:   o.Bucket,
-			Symbol:   o.Symbol,
-			Exchange: string(o.Exchange),
-			Open:     o.Open,
-			High:     o.High,
-			Low:      o.Low,
-			Close:    o.Close,
-			Volume:   o.Volume,
+		bars = append(bars, &pb.OHLCVBar{
+			Symbol:    o.Symbol,
+			Exchange:  string(o.Exchange),
+			Timestamp: timestamppb.New(time.UnixMilli(o.Bucket)),
+			Open:      o.Open,
+			High:      o.High,
+			Low:       o.Low,
+			Close:     o.Close,
+			Volume:    o.Volume,
 		})
 	}
 
-	return result, nil
+	return &pb.GetOHLCVResponse{Bars: bars}, nil
 }
 
-func (s *MarketDataServer) GetTicks(ctx context.Context, symbol, exchange string, start, end time.Time, limit int) ([]MarketTick, error) {
-	ticks, err := s.storage.QueryTicks(ctx, symbol, models.Exchange(exchange), start, end, limit)
+func (s *MarketDataServer) GetTicks(ctx context.Context, req *pb.GetTicksRequest) (*pb.GetTicksResponse, error) {
+	end := time.Now()
+	if req.EndTime != nil {
+		end = req.EndTime.AsTime()
+	}
+	start := end.Add(-24 * time.Hour)
+	if req.StartTime != nil {
+		start = req.StartTime.AsTime()
+	}
+	limit := int(req.Limit)
+	if limit <= 0 {
+		limit = 1000
+	}
+
+	ticks, err := s.storage.QueryTicks(ctx, req.Symbol, models.Exchange(req.Exchange), start, end, limit)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query ticks: %w", err)
+		return nil, status.Errorf(codes.Internal, "failed to query ticks: %v", err)
 	}
 
-	var result []MarketTick
+	pbTicks := make([]*pb.MarketTick, 0, len(ticks))
 	for _, tick := range ticks {
-		result = append(result, MarketTick{
-			Timestamp: tick.Timestamp,
-			Symbol:    tick.Symbol,
-			Exchange:  string(tick.Exchange),
-			Last:      tick.Last,
-			Volume:    tick.Volume,
-			Bid:       float64Val(tick.Bid),
-			Ask:       float64Val(tick.Ask),
-			BidSize:   tick.BidSize,
-			AskSize:   tick.AskSize,
-		})
+		pbTicks = append(pbTicks, toProtoTick(tick))
 	}
 
-	return result, nil
+	return &pb.GetTicksResponse{Ticks: pbTicks}, nil
 }
 
-func (s *MarketDataServer) GetLatestTick(ctx context.Context, symbol, exchange string) (*MarketTick, error) {
+func (s *MarketDataServer) GetLatestTick(ctx context.Context, req *pb.GetLatestTickRequest) (*pb.GetLatestTickResponse, error) {
 	end := time.Now()
 	start := end.Add(-24 * time.Hour)
 
-	ticks, err := s.storage.QueryTicks(ctx, symbol, models.Exchange(exchange), start, end, 1)
+	ticks, err := s.storage.QueryTicks(ctx, req.Symbol, models.Exchange(req.Exchange), start, end, 1)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query latest tick: %w", err)
+		return nil, status.Errorf(codes.Internal, "failed to query latest tick: %v", err)
 	}
 
 	if len(ticks) == 0 {
-		return nil, nil
+		return nil, status.Errorf(codes.NotFound, "no tick found for %s on %s", req.Symbol, req.Exchange)
 	}
 
-	tick := ticks[0]
-	return &MarketTick{
-		Timestamp: tick.Timestamp,
-		Symbol:    tick.Symbol,
-		Exchange:  string(tick.Exchange),
-		Last:      tick.Last,
-		Volume:    tick.Volume,
-		Bid:       float64Val(tick.Bid),
-		Ask:       float64Val(tick.Ask),
-		BidSize:   tick.BidSize,
-		AskSize:   tick.AskSize,
-	}, nil
+	return &pb.GetLatestTickResponse{Tick: toProtoTick(ticks[0])}, nil
 }
 
-func float64Val(p *float64) float64 {
-	if p == nil {
-		return 0
+func (s *MarketDataServer) ListSymbols(ctx context.Context, req *pb.ListSymbolsRequest) (*pb.ListSymbolsResponse, error) {
+	cutoff := time.Now().Add(-24 * time.Hour)
+	var rows pgx.Rows
+	var err error
+
+	if req.Exchange != "" {
+		rows, err = s.storage.Query(ctx,
+			`SELECT DISTINCT symbol FROM market_ticks WHERE timestamp > $1 AND exchange = $2 ORDER BY symbol`,
+			cutoff, req.Exchange,
+		)
+	} else {
+		rows, err = s.storage.Query(ctx,
+			`SELECT DISTINCT symbol FROM market_ticks WHERE timestamp > $1 ORDER BY symbol`,
+			cutoff,
+		)
 	}
-	return *p
-}
-
-func (s *MarketDataServer) GetSymbols(ctx context.Context, lookback time.Duration) ([]SymbolInfo, error) {
-	query := `
-		SELECT DISTINCT symbol, exchange
-		FROM market_ticks
-		WHERE timestamp > $1
-		ORDER BY symbol, exchange
-	`
-
-	rows, err := s.storage.Query(ctx, query, time.Now().Add(-lookback).UnixMilli())
 	if err != nil {
-		return nil, fmt.Errorf("failed to query symbols: %w", err)
+		return nil, status.Errorf(codes.Internal, "failed to query symbols: %v", err)
 	}
 	defer rows.Close()
 
-	var symbols []SymbolInfo
+	var symbols []string
 	for rows.Next() {
-		var symbol, exchange string
-		if err := rows.Scan(&symbol, &exchange); err != nil {
+		var symbol string
+		if err := rows.Scan(&symbol); err != nil {
 			continue
 		}
-		symbols = append(symbols, SymbolInfo{
-			Symbol:   symbol,
-			Exchange: exchange,
-		})
+		symbols = append(symbols, symbol)
 	}
 
-	return symbols, nil
+	return &pb.ListSymbolsResponse{Symbols: symbols}, nil
 }
 
-func StartGRPCServer(port int, storage *storage.TimescaleDBStorage, logger *zap.Logger) (*grpc.Server, net.Listener, error) {
-	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to listen: %w", err)
+func toProtoTick(tick models.MarketTick) *pb.MarketTick {
+	return &pb.MarketTick{
+		Symbol:    tick.Symbol,
+		Exchange:  string(tick.Exchange),
+		Timestamp: timestamppb.New(time.UnixMilli(tick.Timestamp)),
+		Bid:       tick.Bid,
+		Ask:       tick.Ask,
+		Last:      tick.Last,
+		Volume:    tick.Volume,
 	}
+}
 
+type healthServer struct {
+	grpc_health_v1.UnimplementedHealthServer
+	storage Storage
+}
+
+func (h *healthServer) Check(ctx context.Context, req *grpc_health_v1.HealthCheckRequest) (*grpc_health_v1.HealthCheckResponse, error) {
+	if err := h.storage.Ping(ctx); err != nil {
+		return &grpc_health_v1.HealthCheckResponse{
+			Status: grpc_health_v1.HealthCheckResponse_NOT_SERVING,
+		}, nil
+	}
+	return &grpc_health_v1.HealthCheckResponse{
+		Status: grpc_health_v1.HealthCheckResponse_SERVING,
+	}, nil
+}
+
+// NewGRPCServer creates and configures the gRPC server with MarketDataService and health check.
+func NewGRPCServer(store Storage, logger *zap.Logger) *grpc.Server {
 	server := grpc.NewServer(
 		grpc.MaxRecvMsgSize(1024*1024*10), // 10MB
 		grpc.MaxSendMsgSize(1024*1024*10),
 	)
 
-	// Register our service (using a simple interface for now)
-	// In production, this would use generated protobuf code
-	_ = NewMarketDataServer(storage, logger)
+	svc := NewMarketDataServer(store, logger)
+	pb.RegisterMarketDataServiceServer(server, svc)
 
-	// Health check
-	healthServer := health.NewServer()
-	healthServer.SetServingStatus("marketdata.MarketDataService", grpc_health_v1.HealthCheckResponse_SERVING)
-	grpc_health_v1.RegisterHealthServer(server, healthServer)
+	grpc_health_v1.RegisterHealthServer(server, &healthServer{storage: store})
 
-	// Enable reflection for debugging
-	reflection.Register(server)
+	if os.Getenv("GRPC_REFLECTION") == "true" {
+		reflection.Register(server)
+	}
+
+	return server
+}
+
+func StartGRPCServer(port int, store Storage, logger *zap.Logger) (*grpc.Server, net.Listener, error) {
+	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to listen: %w", err)
+	}
+
+	server := NewGRPCServer(store, logger)
 
 	go func() {
 		logger.Info("Starting gRPC server", zap.Int("port", port))

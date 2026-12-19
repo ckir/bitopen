@@ -73,10 +73,10 @@ func init() {
 }
 
 func main() {
-	flag.String("config", "", "Path to config file")
+	configPath := flag.String("config", "", "Path to config file")
 	flag.Parse()
 
-	cfg, err := config.Load()
+	cfg, err := config.Load(*configPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to load config: %v\n", err)
 		os.Exit(1)
@@ -125,6 +125,12 @@ func main() {
 	if err != nil {
 		logger.Fatal("Failed to create TimescaleDB storage", zap.Error(err))
 	}
+	store.SetLogger(logger)
+	store.SetOnFlush(func(flushed []models.MarketTick) {
+		for _, t := range flushed {
+			ticksStored.WithLabelValues(string(t.Exchange), t.Symbol).Inc()
+		}
+	})
 	defer store.Close()
 
 	// Start gRPC server
@@ -236,8 +242,6 @@ func runExchangeClient(ctx context.Context, client ExchangeClient, producer *kaf
 			if err := store.Write(ctx, tick); err != nil {
 				logger.Error("Failed to store tick in TimescaleDB", zap.Error(err))
 				errors.WithLabelValues(string(tick.Exchange), "db_store").Inc()
-			} else {
-				ticksStored.WithLabelValues(string(tick.Exchange), tick.Symbol).Inc()
 			}
 
 			processingLatency.WithLabelValues(string(tick.Exchange)).Observe(time.Since(start).Seconds())
