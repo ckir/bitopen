@@ -333,6 +333,52 @@ class ModelRegistry:
             data.append(row)
         
         return pd.DataFrame(data)
+
+
+class SignalModelRegistry(ModelRegistry):
+    """
+    Specialized registry for signal models with domain-specific helpers.
+    """
+    
+    def log_heuristic_model(
+        self,
+        model: Any,
+        curve: str,
+        params: dict[str, Any],
+        metrics: dict[str, float],
+        artifacts: list[str] | None = None,
+    ) -> str:
+        """Log a heuristic signal model with standardized naming."""
+        return self.log_signal_model(
+            model=model,
+            experiment_name="signal-models",
+            run_name=f"heuristic-{curve}-{pd.Timestamp.now().strftime('%Y%m%d-%H%M%S')}",
+            params={"curve": curve, **params},
+            metrics=metrics,
+            artifacts=artifacts,
+            tags={"model_type": "heuristic", "curve": curve},
+            model_name=f"signal-heuristic-{curve}",
+        )
+    
+    def log_bayesian_model(
+        self,
+        model: Any,
+        curve: str,
+        params: dict[str, Any],
+        metrics: dict[str, float],
+        artifacts: list[str] | None = None,
+    ) -> str:
+        """Log a Bayesian signal model with standardized naming."""
+        return self.log_signal_model(
+            model=model,
+            experiment_name="signal-models",
+            run_name=f"bayesian-{curve}-{pd.Timestamp.now().strftime('%Y%m%d-%H%M%S')}",
+            params={"curve": curve, **params},
+            metrics=metrics,
+            artifacts=artifacts,
+            tags={"model_type": "bayesian", "curve": curve},
+            model_name=f"signal-bayesian-{curve}",
+        )
     
     def get_production_model(self, curve: str, model_type: str = "heuristic") -> tuple[Any, str]:
         """Get production model for a curve."""
