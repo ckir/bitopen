@@ -9,7 +9,8 @@ import http from 'http';
 import pino from 'pino';
 import { schema } from './schema';
 import { createResolvers } from './resolvers';
-import { createContext, destroyContext, GraphQLContext } from './context';
+import { GraphQLContext } from './context';
+import { createDeps, buildContext, closeDeps } from './deps';
 import { createAuthMiddleware } from './auth/jwt';
 import { createRateLimitMiddleware } from './auth/rate-limiter';
 
@@ -19,6 +20,8 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   
+  const deps = createDeps();
+
   // Create executable schema
   const executableSchema = makeExecutableSchema({
     typeDefs: schema,
@@ -34,8 +37,8 @@ async function startServer() {
   const serverCleanup = useServer(
     {
       schema: executableSchema,
-      context: async (ctx) => {
-        return createContext(ctx);
+      context: async (ctx: any) => {
+        return buildContext(deps, ctx.extra?.request?.user ?? ctx.user);
       },
     },
     wsServer
@@ -61,14 +64,10 @@ async function startServer() {
   await server.start();
 
   // Auth middleware
-  const jwtVerifier = (await import('./auth/jwt')).JWTVerifier;
-  const authMiddleware = createAuthMiddleware(new jwtVerifier(process.env.JWT_SECRET || 'secret'));
+  const authMiddleware = createAuthMiddleware(deps.jwtVerifier);
 
   // Rate limiting middleware
-  const { RateLimiter } = await import('./auth/rate-limiter');
-  const redis = await import('ioredis');
-  const rateLimiter = new RateLimiter(new redis.default(process.env.REDIS_URL || 'redis://localhost:6379'), 100, 60000);
-  const rateLimitMiddleware = createRateLimitMiddleware(rateLimiter);
+  const rateLimitMiddleware = createRateLimitMiddleware(deps.rateLimiter);
 
   // Apply middleware
   app.use('/graphql', 
@@ -76,7 +75,7 @@ async function startServer() {
     authMiddleware,
     rateLimitMiddleware,
     expressMiddleware(server, {
-      context: async ({ req }: { req: any }) => createContext(req),
+      context: async ({ req }: { req: any }) => buildContext(deps, req.user),
     })
   );
 
@@ -104,7 +103,7 @@ async function startServer() {
   process.on('SIGTERM', async () => {
     logger.info('SIGTERM received, shutting down...');
     await server.stop();
-    await destroyContext({} as GraphQLContext);
+    await closeDeps(deps);
     httpServer.close();
     process.exit(0);
   });

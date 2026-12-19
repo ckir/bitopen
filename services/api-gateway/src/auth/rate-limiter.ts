@@ -1,8 +1,8 @@
-import { Redis } from 'ioredis';
+import { Cluster, Redis } from 'ioredis';
 
 export class RateLimiter {
   constructor(
-    private redis: Redis,
+    private redis: Redis | Cluster,
     private limit: number,
     private windowMs: number
   ) {}

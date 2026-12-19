@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { createTestServer, createMockContext } from './test-utils';
 import { ApolloServer } from '@apollo/server';
 
