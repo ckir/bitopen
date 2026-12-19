@@ -79,17 +79,6 @@ class DataAccessLayer:
         self.minio_bucket = minio_bucket
         self._ensure_bucket_exists()
         
-        # S3 client for MLflow artifacts (uses same credentials)
-        parsed = urlparse(f"http://{minio_endpoint}")
-        self.s3_client = boto3.client(
-            "s3",
-            endpoint_url=f"http://{minio_endpoint}",
-            aws_access_key_id=minio_access_key,
-            aws_secret_access_key=minio_secret_key,
-            config=Config(signature_version="s3v4"),
-            region_name="us-east-1",
-        )
-        
         # Kafka (lazy init)
         self._kafka_bootstrap_servers = kafka_bootstrap_servers
         self._kafka_producer = None
