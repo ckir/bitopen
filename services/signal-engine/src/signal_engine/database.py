@@ -167,3 +167,42 @@ class SignalDatabase:
                 ORDER BY timestamp ASC
             """, curve, start_ts, end_ts)
             return [dict(row) for row in rows]
+
+    async def list_signal_history(
+        self,
+        curve: str,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        page_size: int = 100,
+        cursor_ts: datetime | None = None,
+        cursor_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List signal history for a curve with keyset pagination."""
+        if not self.pool:
+            raise RuntimeError("Database not connected")
+
+        query = "SELECT * FROM signals WHERE curve = $1"
+        params: list[Any] = [curve]
+        idx = 2
+
+        if start_time is not None:
+            query += f" AND timestamp >= ${idx}"
+            params.append(start_time)
+            idx += 1
+
+        if end_time is not None:
+            query += f" AND timestamp <= ${idx}"
+            params.append(end_time)
+            idx += 1
+
+        if cursor_ts is not None and cursor_id is not None:
+            query += f" AND (timestamp, signal_id) < (${idx}, ${idx + 1})"
+            params.extend([cursor_ts, cursor_id])
+            idx += 2
+
+        query += f" ORDER BY timestamp DESC, signal_id DESC LIMIT ${idx}"
+        params.append(page_size + 1)
+
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(query, *params)
+            return [dict(row) for row in rows]

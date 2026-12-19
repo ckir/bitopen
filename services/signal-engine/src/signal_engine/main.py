@@ -12,6 +12,7 @@ from signal_engine.config import settings
 from signal_engine.consumer import EventConsumer
 from signal_engine.kafka_producer import SignalProducer
 from signal_engine.database import SignalDatabase
+from signal_engine.grpc_server import create_grpc_server
 from signal_engine.models import BetaPrior, Curve, Signal
 from signal_engine.scoring import HeuristicScorer, BayesianUpdater
 
@@ -47,6 +48,7 @@ class SignalEngine:
             half_life_days=settings.bayesian_half_life_days,
         )
         self._running = False
+        self._grpc_server = None
 
     async def start(self):
         """Start all components."""
@@ -65,6 +67,11 @@ class SignalEngine:
         # Start Kafka consumer
         await self.consumer.start()
 
+        # Start gRPC server
+        self._grpc_server = await create_grpc_server(self.database, "[::]:50051")
+        await self._grpc_server.start()
+        logger.info("gRPC server listening on :50051")
+
         self._running = True
         logger.info("Signal Engine started")
 
@@ -72,6 +79,10 @@ class SignalEngine:
         """Stop all components."""
         logger.info("Stopping Signal Engine")
         self._running = False
+
+        if self._grpc_server is not None:
+            await self._grpc_server.stop(5)
+            self._grpc_server = None
 
         await self.consumer.stop()
         await self.producer.stop()
