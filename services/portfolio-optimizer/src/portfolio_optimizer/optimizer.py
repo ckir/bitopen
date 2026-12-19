@@ -32,7 +32,7 @@ class CVaROptimizer:
         self, 
         confidence_level: float = 0.95,
         n_scenarios: int = 10000,
-        solver: str = "ECOS",
+        solver: str = "CLARABEL",
         verbose: bool = False
     ):
         self.alpha = confidence_level
@@ -49,6 +49,7 @@ class CVaROptimizer:
         max_weight: float = 1.0,
         min_expected_return: float = 0.05,
         allow_short: bool = False,
+        scenarios: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """
         Solve CVaR optimization with cryptographic beta constraint.
@@ -68,23 +69,32 @@ class CVaROptimizer:
         Raises:
             InfeasibleOptimizationError: If constraints are infeasible
         """
+        expected_returns = np.asarray(expected_returns, dtype=float)
+        covariance = np.asarray(covariance, dtype=float)
+        cryptographic_betas = np.asarray(cryptographic_betas, dtype=float)
+
         n = len(expected_returns)
-        
-        # Generate return scenarios from multivariate normal
-        np.random.seed(42)  # For reproducibility
-        scenarios = np.random.multivariate_normal(
-            expected_returns / 252,  # daily expected returns
-            covariance / 252,        # daily covariance
-            self.n_scenarios
-        )
-        
+
+        if scenarios is None:
+            # Generate return scenarios from multivariate normal using local RNG
+            rng = np.random.default_rng(42)
+            scenarios = rng.multivariate_normal(
+                expected_returns / 252,  # daily expected returns
+                covariance / 252,        # daily covariance
+                self.n_scenarios,
+            )
+        else:
+            scenarios = np.asarray(scenarios, dtype=float)
+
+        n_scenarios = scenarios.shape[0]
+
         # Variables
         w = cp.Variable(n)           # Portfolio weights
-        z = cp.Variable(self.n_scenarios)  # Auxiliary variables for CVaR
+        z = cp.Variable(n_scenarios)  # Auxiliary variables for CVaR
         var = cp.Variable()          # VaR (η in Rockafellar-Uryasev)
-        
+
         # Objective: Minimize CVaR = η + 1/(1-α) * (1/N) * sum(z_i)
-        objective = cp.Minimize(var + 1/(1-self.alpha) * cp.sum(z) / self.n_scenarios)
+        objective = cp.Minimize(var + 1 / (1 - self.alpha) * cp.sum(z) / n_scenarios)
         
         # Constraints
         constraints = [
@@ -157,6 +167,9 @@ class CVaROptimizer:
         Alternative to scenario-based CVaR, uses analytic mean-variance:
         Max w^T μ - (γ/2) w^T Σ w
         """
+        expected_returns = np.asarray(expected_returns, dtype=float)
+        covariance = np.asarray(covariance, dtype=float)
+        cryptographic_betas = np.asarray(cryptographic_betas, dtype=float)
         n = len(expected_returns)
         
         w = cp.Variable(n)

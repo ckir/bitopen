@@ -85,6 +85,20 @@ class HedgeOptimizer:
         Returns:
             HedgeRecommendation with optimal instrument
         """
+        if portfolio_beta <= 0 or portfolio_value <= 0 or break_prob_1y <= 0:
+            return HedgeRecommendation(
+                instrument="put_spread",
+                notional=0.0,
+                cost_bps=0.0,
+                expiry=hedge_horizon_years,
+                strikes=[],
+                details={
+                    "dollar_cost": 0.0,
+                    "over_budget": False,
+                    "scaled_down": False,
+                },
+            )
+
         # Target notional: expected loss from break event
         target_notional = portfolio_value * portfolio_beta * break_prob_1y
         
@@ -99,9 +113,11 @@ class HedgeOptimizer:
         
         # Price each instrument
         instruments = {
-            "put_spread": self._price_put_spread(target_notional, hedge_horizon_years),
-            "variance_swap": self._price_variance_swap(target_notional, hedge_horizon_years),
-            "digital_option": self._price_digital_option(target_notional, hedge_horizon_years),
+            "put_spread": self._price_put_spread(target_notional, hedge_horizon_years, portfolio_value),
+            "variance_swap": self._price_variance_swap(target_notional, hedge_horizon_years, portfolio_value),
+            "digital_option": self._price_digital_option(
+                target_notional, hedge_horizon_years, portfolio_value, break_prob_1y
+            ),
         }
         
         # Filter viable instruments (within cost budget)
@@ -111,16 +127,35 @@ class HedgeOptimizer:
         }
         
         if not viable:
-            # No instrument meets cost constraint - return cheapest anyway with warning
-            logger.warning(
-                "No instrument within cost budget, returning cheapest",
-                max_cost_bps=max_hedge_cost_bps,
-                cheapest_cost_bps=min(v.cost_bps for v in instruments.values()),
-            )
+            # Scale down cheapest instrument's notional to fit max_hedge_cost_bps
             best = min(instruments.values(), key=lambda x: x.cost_bps)
-        else:
-            # Select cheapest viable instrument
-            best = min(viable.values(), key=lambda x: x.cost_bps)
+            scale = (max_hedge_cost_bps / best.cost_bps) if best.cost_bps > 0 else 0.0
+            scaled_notional = best.notional * scale
+            scaled_dollar_cost = best.details.get("dollar_cost", 0.0) * scale
+            details = dict(best.details)
+            details["dollar_cost"] = scaled_dollar_cost
+            details["over_budget"] = False
+            details["scaled_down"] = True
+            logger.warning(
+                "No instrument within cost budget, scaling down cheapest",
+                max_cost_bps=max_hedge_cost_bps,
+                original_cost_bps=best.cost_bps,
+                scale=scale,
+            )
+            return HedgeRecommendation(
+                instrument=best.instrument,
+                notional=scaled_notional,
+                cost_bps=max_hedge_cost_bps if best.cost_bps > 0 else 0.0,
+                expiry=best.expiry,
+                strikes=best.strikes,
+                details=details,
+            )
+
+        # Select cheapest viable instrument
+        best = min(viable.values(), key=lambda x: x.cost_bps)
+        details = dict(best.details)
+        details["over_budget"] = False
+        details["scaled_down"] = False
         
         return HedgeRecommendation(
             instrument=best.instrument,
@@ -128,19 +163,21 @@ class HedgeOptimizer:
             cost_bps=best.cost_bps,
             expiry=best.expiry,
             strikes=best.strikes,
-            details=best.details,
+            details=details,
         )
     
-    def _price_put_spread(self, notional: float, expiry: float) -> InstrumentPrice:
+    def _price_put_spread(
+        self, target_notional: float, expiry: float, portfolio_value: float
+    ) -> InstrumentPrice:
         """
         Price a put spread: long put at K1, short put at K2 < K1.
         
         This provides downside protection between K2 and K1.
-        Cost ≈ notional * (P(K1) - P(K2)) / S0
         """
         # Strikes as % of spot: K1 = 95%, K2 = 85% (10% wide spread)
         k1 = 0.95
         k2 = 0.85
+        notional = target_notional / (k1 - k2)
         
         # Black-Scholes put prices (simplified)
         # Using implied vol with skew adjustment
@@ -150,9 +187,10 @@ class HedgeOptimizer:
         p1 = self._bs_put(1.0, k1, expiry, self.r, vol_k1)
         p2 = self._bs_put(1.0, k2, expiry, self.r, vol_k2)
         
-        # Spread cost as fraction of notional
+        # Spread cost as fraction of notional, scaled to portfolio_value for bps
         spread_cost = p1 - p2
-        cost_bps = spread_cost * 10000  # Convert to bps
+        dollar_cost = notional * spread_cost
+        cost_bps = (dollar_cost / portfolio_value) * 10000
         
         return InstrumentPrice(
             instrument="put_spread",
@@ -166,10 +204,13 @@ class HedgeOptimizer:
                 "long_put_price": p1,
                 "short_put_price": p2,
                 "spread_width": k1 - k2,
+                "dollar_cost": dollar_cost,
             }
         )
     
-    def _price_variance_swap(self, notional: float, expiry: float) -> InstrumentPrice:
+    def _price_variance_swap(
+        self, notional: float, expiry: float, portfolio_value: float
+    ) -> InstrumentPrice:
         """
         Price a variance swap on break probability process.
         
@@ -183,11 +224,10 @@ class HedgeOptimizer:
         vrp = 0.05  # variance risk premium
         fair_var_strike = var_strike * (1 + vrp)
         
-        # Cost as fraction of vega notional
         # Vega notional = notional / (2 * sqrt(var_strike) * sqrt(expiry))
         vega_notional = notional / (2 * self.iv * np.sqrt(expiry))
-        cost = vega_notional * (fair_var_strike - var_strike) * expiry
-        cost_bps = (cost / notional) * 10000
+        dollar_cost = vega_notional * (fair_var_strike - var_strike) * expiry
+        cost_bps = (dollar_cost / portfolio_value) * 10000
         
         return InstrumentPrice(
             instrument="variance_swap",
@@ -200,45 +240,37 @@ class HedgeOptimizer:
                 "implied_variance": var_strike,
                 "variance_risk_premium": vrp,
                 "vega_notional": vega_notional,
+                "dollar_cost": dollar_cost,
             }
         )
     
-    def _price_digital_option(self, notional: float, expiry: float) -> InstrumentPrice:
+    def _price_digital_option(
+        self,
+        notional: float,
+        expiry: float,
+        portfolio_value: float,
+        break_prob_1y: float = 0.10,
+    ) -> InstrumentPrice:
         """
         Price a digital (binary) option on break probability.
         
-        Pays notional if break_prob > strike at expiry.
+        Pays notional if break event occurs within expiry.
         """
-        # Digital option: pays 1 if break_prob > K
-        # Price ≈ e^(-rT) * N(d2) where d2 = (ln(S/K) + (r - 0.5*σ^2)T) / (σ√T)
-        # For break probability, we model as a bounded process
+        digital_price = float(np.exp(-self.r * expiry) * (1.0 - (1.0 - break_prob_1y) ** expiry))
         
-        # Use break probability level as "spot"
-        # Current break_prob ~ 0.05-0.15, strike at 0.20 (significant break)
-        spot = 0.10  # Current 1y break prob
-        strike = 0.20  # Trigger level
-        
-        # Volatility of break probability process
-        break_vol = 0.3  # Lower uncertainty
-        
-        d2 = (np.log(spot / strike) + (self.r - 0.5 * break_vol**2) * expiry) / (break_vol * np.sqrt(expiry))
-        from scipy.stats import norm
-        digital_price = np.exp(-self.r * expiry) * norm.cdf(d2)
-        
-        cost = digital_price * notional
-        cost_bps = (cost / notional) * 10000
+        dollar_cost = digital_price * notional
+        cost_bps = (dollar_cost / portfolio_value) * 10000
         
         return InstrumentPrice(
             instrument="digital_option",
             notional=notional,
             cost_bps=cost_bps,
             expiry=expiry,
-            strikes=[strike],
+            strikes=[break_prob_1y],
             details={
-                "strike_prob": strike,
-                "spot_prob": spot,
+                "break_prob_1y": break_prob_1y,
                 "digital_price": digital_price,
-                "break_vol": break_vol,
+                "dollar_cost": dollar_cost,
             }
         )
     

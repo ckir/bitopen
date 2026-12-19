@@ -110,3 +110,135 @@ def test_cvar_optimization_no_feasible_solution():
             max_weight=0.5,
             min_expected_return=0.20,  # Too high
         )
+
+
+def test_cvar_default_solver_is_clarabel():
+    """Default solver should be CLARABEL."""
+    from portfolio_optimizer.optimizer import CVaROptimizer
+
+    opt = CVaROptimizer()
+    assert opt.solver == "CLARABEL"
+
+
+def test_cvar_accepts_python_list_inputs():
+    """CVaROptimizer.optimize should accept plain Python lists."""
+    from portfolio_optimizer.optimizer import CVaROptimizer
+
+    opt = CVaROptimizer(n_scenarios=500)
+    expected_returns = [0.12, 0.08, 0.02]
+    covariance = [
+        [0.04, 0.01, 0.0],
+        [0.01, 0.03, 0.0],
+        [0.0, 0.0, 0.0001],
+    ]
+    cryptographic_betas = [0.8, 0.3, 0.0]
+
+    weights = opt.optimize(
+        expected_returns=expected_returns,
+        covariance=covariance,
+        cryptographic_betas=cryptographic_betas,
+        max_crypto_beta=0.5,
+        max_weight=1.0,
+        min_expected_return=0.05,
+    )
+    assert np.isclose(weights.sum(), 1.0, atol=1e-5)
+    assert np.dot(weights, cryptographic_betas) <= 0.5 + 1e-6
+
+
+def test_cvar_max_crypto_beta_zero_respected():
+    """max_crypto_beta=0.0 should not be overwritten by default."""
+    from portfolio_optimizer.optimizer import CVaROptimizer
+
+    opt = CVaROptimizer(n_scenarios=500)
+    expected_returns = [0.15, 0.10]
+    covariance = [[0.04, 0.0], [0.0, 0.04]]
+    cryptographic_betas = [0.8, -0.4]
+
+    weights = opt.optimize(
+        expected_returns=expected_returns,
+        covariance=covariance,
+        cryptographic_betas=cryptographic_betas,
+        max_crypto_beta=0.0,
+        max_weight=1.0,
+        min_expected_return=0.05,
+    )
+    assert np.dot(weights, cryptographic_betas) <= 1e-6
+
+
+def test_cvar_btc_qrl_beta_constraint():
+    """With BTC beta=0.8 and QRL beta=-0.4, max_crypto_beta=0.3 forces w @ beta <= 0.3 + 1e-6."""
+    from portfolio_optimizer.optimizer import CVaROptimizer
+
+    opt = CVaROptimizer(n_scenarios=1000)
+    expected_returns = [0.20, 0.10]
+    covariance = [[0.05, 0.01], [0.01, 0.05]]
+    cryptographic_betas = [0.8, -0.4]
+
+    weights = opt.optimize(
+        expected_returns=expected_returns,
+        covariance=covariance,
+        cryptographic_betas=cryptographic_betas,
+        max_crypto_beta=0.3,
+        max_weight=1.0,
+        min_expected_return=0.05,
+    )
+    assert np.dot(weights, cryptographic_betas) <= 0.3 + 1e-6
+
+
+def test_cvar_supplied_scenarios_changes_result():
+    """Supplied scenarios matrix should be used instead of Gaussian generation."""
+    from portfolio_optimizer.optimizer import CVaROptimizer
+
+    opt = CVaROptimizer(n_scenarios=500)
+    expected_returns = [0.15, 0.10]
+    covariance = [[0.04, 0.0], [0.0, 0.04]]
+    cryptographic_betas = [0.5, 0.1]
+
+    w_gaussian = opt.optimize(
+        expected_returns=expected_returns,
+        covariance=covariance,
+        cryptographic_betas=cryptographic_betas,
+        max_crypto_beta=0.5,
+        max_weight=1.0,
+        min_expected_return=0.05,
+    )
+
+    # Supply scenarios where asset 0 has heavy left-tail losses
+    rng = np.random.default_rng(123)
+    scenarios = rng.normal(0.001, 0.005, size=(500, 2))
+    scenarios[:50, 0] = -0.25  # Severe crash in asset 0
+
+    w_custom = opt.optimize(
+        expected_returns=expected_returns,
+        covariance=covariance,
+        cryptographic_betas=cryptographic_betas,
+        max_crypto_beta=0.5,
+        max_weight=1.0,
+        min_expected_return=0.05,
+        scenarios=scenarios,
+    )
+
+    assert not np.allclose(w_gaussian, w_custom, atol=1e-2)
+
+
+def test_cvar_does_not_mutate_global_numpy_rng():
+    """CVaROptimizer should use local default_rng and leave global np.random untouched."""
+    from portfolio_optimizer.optimizer import CVaROptimizer
+
+    np.random.seed(999)
+    state_before = np.random.get_state()
+
+    opt = CVaROptimizer(n_scenarios=200)
+    opt.optimize(
+        expected_returns=[0.10, 0.08],
+        covariance=[[0.04, 0.0], [0.0, 0.04]],
+        cryptographic_betas=[0.5, 0.2],
+        max_crypto_beta=0.5,
+        max_weight=1.0,
+        min_expected_return=0.05,
+    )
+
+    state_after = np.random.get_state()
+    assert state_before[0] == state_after[0]
+    assert np.array_equal(state_before[1], state_after[1])
+    assert state_before[2:] == state_after[2:]

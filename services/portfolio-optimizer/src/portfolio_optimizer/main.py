@@ -57,9 +57,9 @@ class PortfolioOptimizerService:
         min_expected_return: float = None,
     ) -> dict:
         """Optimize portfolio with CVaR and cryptographic beta constraint."""
-        max_crypto_beta = max_crypto_beta or settings.default_max_crypto_beta
-        max_weight = max_weight or settings.default_max_weight
-        min_expected_return = min_expected_return or settings.default_min_expected_return
+        max_crypto_beta = settings.default_max_crypto_beta if max_crypto_beta is None else max_crypto_beta
+        max_weight = settings.default_max_weight if max_weight is None else max_weight
+        min_expected_return = settings.default_min_expected_return if min_expected_return is None else min_expected_return
         
         with OPTIMIZATION_LATENCY.time():
             try:
@@ -124,7 +124,7 @@ class PortfolioOptimizerService:
         max_hedge_cost_bps: float = None,
     ) -> dict:
         """Compute optimal hedge for cryptographic risk."""
-        max_hedge_cost_bps = max_hedge_cost_bps or settings.default_max_hedge_cost_bps
+        max_hedge_cost_bps = settings.default_max_hedge_cost_bps if max_hedge_cost_bps is None else max_hedge_cost_bps
         
         hedge = self.hedge_optimizer.compute_hedge(
             portfolio_value=portfolio_value,
