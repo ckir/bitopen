@@ -1,0 +1,9 @@
+misconfigurations:
+  - id: KSV-0125
+    statement: "Images are version-pinned from Docker Hub official/vendor repositories; no private mirror is configured yet."
+  - id: KSV-0020
+    paths: ["**/timescaledb-statefulset.yaml"]
+    statement: "Postgres requires a passwd entry; runs as the image's built-in postgres uid."
+  - id: KSV-0021
+    paths: ["**/timescaledb-statefulset.yaml"]
+    statement: "Postgres requires a passwd entry; runs as the image's built-in postgres gid."

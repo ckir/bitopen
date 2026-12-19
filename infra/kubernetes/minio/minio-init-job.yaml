@@ -21,6 +21,8 @@ spec:
             - /bin/sh
             - /scripts/init-buckets.sh
           env:
+            - name: MC_CONFIG_DIR
+              value: /tmp/.mc
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:
@@ -34,6 +36,8 @@ spec:
           volumeMounts:
             - name: init-script
               mountPath: /scripts
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests:
               memory: "128Mi"
@@ -41,7 +45,28 @@ spec:
             limits:
               memory: "256Mi"
               cpu: "250m"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            capabilities:
+              drop:
+              - ALL
+            seccompProfile:
+              type: RuntimeDefault
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: init-script
           configMap:
             name: minio-config

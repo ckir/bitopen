@@ -76,6 +76,7 @@ jobs:
           scan-type: config
           exit-code: "1"
           scan-ref: infra/kubernetes
+          trivyignores: .trivyignore.yaml
       - name: Audit dependencies
         run: ./scripts/audit-deps.sh
 

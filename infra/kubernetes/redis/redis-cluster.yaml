@@ -115,6 +115,8 @@ spec:
           periodSeconds: 10
         securityContext:
           allowPrivilegeEscalation: false
+          runAsUser: 10001
+          runAsGroup: 10001
           readOnlyRootFilesystem: true
           capabilities:
             drop:
@@ -140,6 +142,8 @@ spec:
             cpu: 100m
         securityContext:
           allowPrivilegeEscalation: false
+          runAsUser: 10001
+          runAsGroup: 10001
           readOnlyRootFilesystem: true
           capabilities:
             drop:
@@ -151,6 +155,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
   volumeClaimTemplates:
@@ -236,6 +241,33 @@ spec:
         volumeMounts:
         - name: redis-secret
           mountPath: /etc/redis-secret
+          readOnly: true
+        resources:
+          requests:
+            memory: 128Mi
+            cpu: 100m
+          limits:
+            memory: 256Mi
+            cpu: 250m
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 10001
+          runAsGroup: 10001
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       volumes:
       - name: redis-secret
         secret:

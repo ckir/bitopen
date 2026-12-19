@@ -133,6 +133,8 @@ spec:
           periodSeconds: 10
         securityContext:
           allowPrivilegeEscalation: false
+          runAsUser: 10001
+          runAsGroup: 10001
           readOnlyRootFilesystem: true
           capabilities:
             drop:
@@ -150,6 +152,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
 ---
