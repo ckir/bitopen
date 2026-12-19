@@ -1,0 +1,53 @@
+[package]
+name = "ingestion-service"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1.38", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls", "stream"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+uuid = { version = "1.6", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+rdkafka = { version = "0.38", features = ["ssl", "cmake-build"] }
+lru = "0.12"
+simhash = "0.2"
+quick-xml = { version = "0.31", features = ["serialize"] }
+rss = "2.0"
+config = "0.14"
+anyhow = "1.0"
+thiserror = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4.4", features = ["derive"] }
+async-trait = "0.1"
+once_cell = "1.19"
+urlencoding = "2.1"
+
+# Pin to older versions compatible with rustc 1.85
+atom_syndication = "0.12"
+cfg-if = "1.0"
+foreign-types = "0.3"
+foreign-types-shared = "0.1"
+idna = "1.1"
+idna_adapter = "1.1"
+num_enum = "0.7"
+num_enum_derive = "0.7"
+parking_lot = "0.12"
+parking_lot_core = "0.9"
+rand = "0.9"
+rand_chacha = "0.9"
+rand_core = "0.9"
+rand_pcg = "0.9"
+rdkafka-sys = "4.11"
+tower = "0.5"
+tower-layer = "0.3"
+tower-service = "0.3"
+tracing-core = "0.1"
+url = "2.5"
+wasi = "0.11"
+
+[dev-dependencies]
+tokio-test = "0.4"
+mockito = "1.2"

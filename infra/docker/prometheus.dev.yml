@@ -19,15 +19,7 @@ scrape_configs:
 
   - job_name: 'kafka'
     static_configs:
-      - targets: ['kafka:9092']
-
-  - job_name: 'timescaledb'
-    static_configs:
-      - targets: ['timescaledb:9187']
-
-  - job_name: 'redis'
-    static_configs:
-      - targets: ['redis:9121']
+      - targets: ['kafka:29092']
 
   - job_name: 'minio'
     static_configs:

@@ -5,19 +5,20 @@ CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
 -- Cryptanalytic Events Hypertable
 CREATE TABLE IF NOT EXISTS cryptanalytic_events (
-  event_id        UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  event_id        UUID DEFAULT uuid_generate_v4(),
   source          TEXT NOT NULL,
   title           TEXT NOT NULL,
   abstract        TEXT,
   authors         TEXT[],
-  url             TEXT UNIQUE NOT NULL,
+  url             TEXT NOT NULL,
   published_at    TIMESTAMPTZ NOT NULL,
   ingested_at     TIMESTAMPTZ DEFAULT NOW(),
   curves          TEXT[],
   claim_type      TEXT NOT NULL,
   claimed_constant DOUBLE PRECISION,
   previous_constant DOUBLE PRECISION,
-  metadata        JSONB
+  metadata        JSONB,
+  PRIMARY KEY (event_id, published_at)
 );
 SELECT create_hypertable('cryptanalytic_events', 'published_at', 
   chunk_time_interval => INTERVAL '1 day',
@@ -28,10 +29,11 @@ CREATE INDEX IF NOT EXISTS idx_cryptanalytic_curves ON cryptanalytic_events USIN
 CREATE INDEX IF NOT EXISTS idx_cryptanalytic_claim_type ON cryptanalytic_events (claim_type);
 CREATE INDEX IF NOT EXISTS idx_cryptanalytic_source ON cryptanalytic_events (source);
 CREATE INDEX IF NOT EXISTS idx_cryptanalytic_url ON cryptanalytic_events (url);
+CREATE INDEX IF NOT EXISTS idx_cryptanalytic_event_id ON cryptanalytic_events (event_id);
 
 -- Signals Hypertable
 CREATE TABLE IF NOT EXISTS signals (
-  signal_id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  signal_id           UUID DEFAULT uuid_generate_v4(),
   timestamp           TIMESTAMPTZ NOT NULL,
   curve               TEXT NOT NULL,
   break_prob_1y       DOUBLE PRECISION NOT NULL,
@@ -40,7 +42,8 @@ CREATE TABLE IF NOT EXISTS signals (
   confidence          DOUBLE PRECISION NOT NULL,
   evidence_ids        UUID[],
   model_version       TEXT NOT NULL,
-  created_at          TIMESTAMPTZ DEFAULT NOW()
+  created_at          TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (signal_id, timestamp)
 );
 SELECT create_hypertable('signals', 'timestamp',
   chunk_time_interval => INTERVAL '1 day',
@@ -49,6 +52,7 @@ SELECT create_hypertable('signals', 'timestamp',
 CREATE INDEX IF NOT EXISTS idx_signals_timestamp ON signals (timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_signals_curve ON signals (curve);
 CREATE INDEX IF NOT EXISTS idx_signals_model_version ON signals (model_version);
+CREATE INDEX IF NOT EXISTS idx_signals_signal_id ON signals (signal_id);
 
 -- Market Ticks Hypertable
 CREATE TABLE IF NOT EXISTS market_ticks (
@@ -59,7 +63,8 @@ CREATE TABLE IF NOT EXISTS market_ticks (
   last          DOUBLE PRECISION,
   volume        DOUBLE PRECISION,
   open_interest DOUBLE PRECISION,
-  exchange      TEXT NOT NULL
+  exchange      TEXT NOT NULL,
+  PRIMARY KEY (symbol, exchange, timestamp)
 );
 SELECT create_hypertable('market_ticks', 'timestamp',
   chunk_time_interval => INTERVAL '1 hour',
@@ -68,9 +73,8 @@ SELECT create_hypertable('market_ticks', 'timestamp',
 CREATE INDEX IF NOT EXISTS idx_market_ticks_symbol_time ON market_ticks (symbol, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_market_ticks_exchange ON market_ticks (exchange);
 
--- Continuous Aggregates for Signals (1-hour buckets)
-CREATE MATERIALIZED VIEW IF NOT EXISTS signals_1h
-WITH (timescaledb.continuous) AS
+-- Continuous Aggregates for Signals (1-hour buckets) - using regular materialized view for OSS compatibility
+CREATE MATERIALIZED VIEW IF NOT EXISTS signals_1h AS
 SELECT
   time_bucket('1 hour', timestamp) AS bucket,
   curve,
@@ -82,14 +86,10 @@ SELECT
 FROM signals
 GROUP BY bucket, curve, model_version
 WITH NO DATA;
-SELECT add_continuous_aggregate_policy('signals_1h',
-  start_offset => INTERVAL '2 hours',
-  end_offset => INTERVAL '1 hour',
-  schedule_interval => INTERVAL '1 hour');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_signals_1h_bucket_curve_model ON signals_1h (bucket, curve, model_version);
 
--- Continuous Aggregates for Market Ticks (1-minute buckets)
-CREATE MATERIALIZED VIEW IF NOT EXISTS market_ticks_1m
-WITH (timescaledb.continuous) AS
+-- Continuous Aggregates for Market Ticks (1-minute buckets) - using regular materialized view for OSS compatibility
+CREATE MATERIALIZED VIEW IF NOT EXISTS market_ticks_1m AS
 SELECT
   time_bucket('1 minute', timestamp) AS bucket,
   symbol,
@@ -103,10 +103,7 @@ SELECT
 FROM market_ticks
 GROUP BY bucket, symbol, exchange
 WITH NO DATA;
-SELECT add_continuous_aggregate_policy('market_ticks_1m',
-  start_offset => INTERVAL '2 minutes',
-  end_offset => INTERVAL '1 minute',
-  schedule_interval => INTERVAL '1 minute');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_market_ticks_1m_bucket_symbol_exchange ON market_ticks_1m (bucket, symbol, exchange);
 
 -- Alerts table (regular table, not hypertable)
 CREATE TABLE IF NOT EXISTS alerts (
@@ -115,8 +112,8 @@ CREATE TABLE IF NOT EXISTS alerts (
   severity        TEXT NOT NULL,
   title           TEXT NOT NULL,
   message         TEXT,
-  source_event_id UUID REFERENCES cryptanalytic_events(event_id),
-  signal_id       UUID REFERENCES signals(signal_id),
+  source_event_id UUID,
+  signal_id       UUID,
   metadata        JSONB,
   created_at      TIMESTAMPTZ DEFAULT NOW(),
   acknowledged_at TIMESTAMPTZ,
@@ -125,6 +122,8 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_type ON alerts (alert_type);
 CREATE INDEX IF NOT EXISTS idx_alerts_severity ON alerts (severity);
+CREATE INDEX IF NOT EXISTS idx_alerts_source_event ON alerts (source_event_id);
+CREATE INDEX IF NOT EXISTS idx_alerts_signal ON alerts (signal_id);
 
 -- Model versions table (immutable)
 CREATE TABLE IF NOT EXISTS model_versions (

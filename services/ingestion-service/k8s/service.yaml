@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingestion-service
+  namespace: crypto-risk
+  labels:
+    app: ingestion-service
+spec:
+  ports:
+    - port: 9090
+      targetPort: 9090
+      name: metrics
+  selector:
+    app: ingestion-service
+  clusterIP: None
