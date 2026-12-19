@@ -195,66 +195,52 @@ func main() {
 }
 
 type ExchangeClient interface {
-	Connect(context.Context) error
+	Run(context.Context) error
 	Ticks() <-chan models.MarketTick
 	Close() error
 }
 
 func runExchangeClient(ctx context.Context, client ExchangeClient, producer *kafka.MarketTickProducer, store *storage.TimescaleDBStorage, logger *zap.Logger) {
+	go func() {
+		if err := client.Run(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("Exchange client stopped with error", zap.Error(err))
+		}
+	}()
+
+	ticks := client.Ticks()
 	for {
-		if err := client.Connect(ctx); err != nil {
-			logger.Error("Failed to connect to exchange", zap.Error(err))
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(5 * time.Second):
-				continue
-			}
-		}
-
-		ticks := client.Ticks()
-		for {
-			select {
-			case <-ctx.Done():
-				client.Close()
-				return
-			case tick, ok := <-ticks:
-				if !ok {
-					logger.Info("Exchange tick channel closed, reconnecting...")
-					reconnects.WithLabelValues("unknown").Inc()
-					break
-				}
-
-				start := time.Now()
-
-				// Record metrics
-				ticksReceived.WithLabelValues(string(tick.Exchange), tick.Symbol).Inc()
-
-				// Produce to Kafka
-				if err := producer.Write(ctx, tick); err != nil {
-					logger.Error("Failed to produce tick to Kafka", zap.Error(err))
-					errors.WithLabelValues(string(tick.Exchange), "kafka_produce").Inc()
-				} else {
-					ticksProduced.WithLabelValues(string(tick.Exchange), tick.Symbol).Inc()
-				}
-
-				// Store in TimescaleDB
-				if err := store.Write(ctx, tick); err != nil {
-					logger.Error("Failed to store tick in TimescaleDB", zap.Error(err))
-					errors.WithLabelValues(string(tick.Exchange), "db_store").Inc()
-				} else {
-					ticksStored.WithLabelValues(string(tick.Exchange), tick.Symbol).Inc()
-				}
-
-				processingLatency.WithLabelValues(string(tick.Exchange)).Observe(time.Since(start).Seconds())
-			}
-		}
-
 		select {
 		case <-ctx.Done():
 			client.Close()
 			return
-		case <-time.After(1 * time.Second):
+		case tick, ok := <-ticks:
+			if !ok {
+				logger.Info("Exchange tick channel closed")
+				return
+			}
+
+			start := time.Now()
+
+			// Record metrics
+			ticksReceived.WithLabelValues(string(tick.Exchange), tick.Symbol).Inc()
+
+			// Produce to Kafka
+			if err := producer.Write(ctx, tick); err != nil {
+				logger.Error("Failed to produce tick to Kafka", zap.Error(err))
+				errors.WithLabelValues(string(tick.Exchange), "kafka_produce").Inc()
+			} else {
+				ticksProduced.WithLabelValues(string(tick.Exchange), tick.Symbol).Inc()
+			}
+
+			// Store in TimescaleDB
+			if err := store.Write(ctx, tick); err != nil {
+				logger.Error("Failed to store tick in TimescaleDB", zap.Error(err))
+				errors.WithLabelValues(string(tick.Exchange), "db_store").Inc()
+			} else {
+				ticksStored.WithLabelValues(string(tick.Exchange), tick.Symbol).Inc()
+			}
+
+			processingLatency.WithLabelValues(string(tick.Exchange)).Observe(time.Since(start).Seconds())
 		}
 	}
 }

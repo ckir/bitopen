@@ -97,8 +97,8 @@ func (s *MarketDataServer) GetTicks(ctx context.Context, symbol, exchange string
 			Exchange:  string(tick.Exchange),
 			Last:      tick.Last,
 			Volume:    tick.Volume,
-			Bid:       tick.Bid,
-			Ask:       tick.Ask,
+			Bid:       float64Val(tick.Bid),
+			Ask:       float64Val(tick.Ask),
 			BidSize:   tick.BidSize,
 			AskSize:   tick.AskSize,
 		})
@@ -127,11 +127,18 @@ func (s *MarketDataServer) GetLatestTick(ctx context.Context, symbol, exchange s
 		Exchange:  string(tick.Exchange),
 		Last:      tick.Last,
 		Volume:    tick.Volume,
-		Bid:       tick.Bid,
-		Ask:       tick.Ask,
+		Bid:       float64Val(tick.Bid),
+		Ask:       float64Val(tick.Ask),
 		BidSize:   tick.BidSize,
 		AskSize:   tick.AskSize,
 	}, nil
+}
+
+func float64Val(p *float64) float64 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }
 
 func (s *MarketDataServer) GetSymbols(ctx context.Context, lookback time.Duration) ([]SymbolInfo, error) {

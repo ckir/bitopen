@@ -14,8 +14,8 @@ type MarketTick struct {
 	Exchange  Exchange  `json:"exchange"`   // binance, coinbase, deribit
 	Last      float64   `json:"last"`       // Last trade price
 	Volume    float64   `json:"volume"`     // Trade volume
-	Bid       float64   `json:"bid"`        // Best bid price
-	Ask       float64   `json:"ask"`        // Best ask price
+	Bid       *float64  `json:"bid"`        // Best bid price
+	Ask       *float64  `json:"ask"`        // Best ask price
 	BidSize   float64   `json:"bid_size"`   // Bid size
 	AskSize   float64   `json:"ask_size"`   // Ask size
 }

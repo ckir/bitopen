@@ -113,14 +113,16 @@ func TestDeribitWebsocket_ParsesTradeEvents(t *testing.T) {
 }
 
 func TestMarketTick_JSONSerialization(t *testing.T) {
+	bid := 49999.0
+	ask := 50001.0
 	tick := models.MarketTick{
 		Timestamp:  time.Now().UnixMilli(),
 		Symbol:     "BTCUSDT",
 		Exchange:   models.ExchangeBinance,
 		Last:       50000.0,
 		Volume:     0.1,
-		Bid:        49999.0,
-		Ask:        50001.0,
+		Bid:        &bid,
+		Ask:        &ask,
 		BidSize:    1.0,
 		AskSize:    2.0,
 	}
