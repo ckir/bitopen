@@ -76,8 +76,9 @@ a:hover { color: var(--driver-soft); text-decoration: underline; }
 .nav-links a:hover { color: var(--text); text-decoration: none; }
 
 /* Hero */
+.banner { width: 100%; height: auto; display: block; }
 .hero {
-  padding: 3.5rem 0 2rem;
+  padding: 0 0 2rem;
   border-bottom: 1px solid rgba(5, 43, 112, 0.6);
   background: radial-gradient(ellipse at 20% 0%, rgba(255, 75, 24, 0.14), transparent 55%),
               radial-gradient(ellipse at 80% 10%, rgba(0, 207, 255, 0.14), transparent 55%);
