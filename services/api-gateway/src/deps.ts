@@ -3,7 +3,8 @@ import { Consumer, Kafka } from 'kafkajs';
 import { PubSub } from 'graphql-subscriptions';
 import { RateLimiter } from './auth/rate-limiter';
 import { JWTVerifier } from './auth/jwt';
-import { GRPCClients, GraphQLContext } from './context';
+import { GraphQLContext } from './context';
+import { createUpstreamClients, UpstreamClients } from './upstream/clients';
 import { Alert, Signal } from './gen/crypto_risk/v1/events';
 
 export interface AppDeps {
@@ -12,7 +13,7 @@ export interface AppDeps {
   kafkaConsumer: Consumer;
   rateLimiter: RateLimiter;
   jwtVerifier: JWTVerifier;
-  grpcClients: GRPCClients;
+  upstream: UpstreamClients;
 }
 
 export interface DepsFactories {
@@ -21,7 +22,7 @@ export interface DepsFactories {
   createPubSub?: () => PubSub;
   createRateLimiter?: (redis: Redis | Cluster) => RateLimiter;
   createJWTVerifier?: (env: NodeJS.ProcessEnv) => JWTVerifier;
-  createGRPCClients?: () => GRPCClients;
+  createUpstreamClients?: (env: NodeJS.ProcessEnv) => UpstreamClients;
 }
 
 function createDefaultRedis(env: NodeJS.ProcessEnv): Redis | Cluster {
@@ -39,113 +40,6 @@ function createDefaultKafkaConsumer(env: NodeJS.ProcessEnv): Consumer {
   return kafka.consumer({ groupId: 'api-gateway-subscriptions' });
 }
 
-export function createDefaultGRPCClients(): GRPCClients {
-  // Mock gRPC clients - in production these would connect to actual services
-  return {
-    signalService: {
-      getLatestSignal: async (curve: string) => ({
-        signalId: `sig-${Date.now()}`,
-        curve,
-        breakProb1y: 0.15,
-        breakProb5y: 0.45,
-        expectedConstant: 1.8,
-        confidence: 0.85,
-        evidenceIds: ['ev-1', 'ev-2'],
-        modelVersion: 'v1.0',
-        timestamp: new Date().toISOString(),
-      }),
-      getSignalHistory: async (curve: string, limit: number, _before?: Date) => {
-        const signals = [];
-        for (let i = 0; i < limit; i++) {
-          signals.push({
-            signalId: `sig-${Date.now() - i * 86400000}`,
-            curve,
-            breakProb1y: 0.15 + Math.random() * 0.05,
-            breakProb5y: 0.45 + Math.random() * 0.1,
-            expectedConstant: 1.8,
-            confidence: 0.8 + Math.random() * 0.15,
-            evidenceIds: ['ev-1'],
-            modelVersion: 'v1.0',
-            timestamp: new Date(Date.now() - i * 86400000).toISOString(),
-          });
-        }
-        return {
-          edges: signals.map((s, i) => ({
-            node: s,
-            cursor: Buffer.from(`${i}`).toString('base64'),
-          })),
-          pageInfo: {
-            hasPreviousPage: limit > 10,
-            startCursor: signals.length > 0 ? Buffer.from('0').toString('base64') : null,
-          },
-        };
-      },
-    },
-    backtestService: {
-      getResults: async (strategyId: string) => ({
-        jobId: `job-${strategyId}`,
-        strategyId,
-        sharpeRatio: 1.5,
-        sortinoRatio: 2.0,
-        maxDrawdown: -0.15,
-        totalReturn: 0.25,
-        trades: 42,
-      }),
-      runBacktest: async (_input: any) => `job-${Date.now()}`,
-    },
-    portfolioService: {
-      optimize: async (input: any) => {
-        const returns = Object.values(input.expectedReturns) as number[];
-        const assets = Object.keys(input.expectedReturns);
-        return {
-          weights: assets.map((asset) => ({
-            asset,
-            weight: 1.0 / assets.length,
-          })),
-          portfolioBeta: 0.25,
-          expectedReturn: returns.reduce((a, b) => a + b, 0) / returns.length,
-        };
-      },
-    },
-    derivativeService: {
-      price: async (input: any) => {
-        const { type, notional, expiry, breakProb1y, riskFreeRate } = input;
-        let price = 0;
-        const greeks: any = {};
-
-        if (type === 'DIGITAL_OPTION') {
-          price = notional * breakProb1y * Math.exp(-riskFreeRate * expiry);
-          greeks.delta = notional * Math.exp(-riskFreeRate * expiry);
-          greeks.theta = -price / expiry;
-          greeks.rho = -notional * breakProb1y * expiry * Math.exp(-riskFreeRate * expiry);
-        } else if (type === 'CAT_BOND') {
-          const { coupon, maturity, recoveryRate } = input;
-          const lambda = -Math.log(1 - breakProb1y);
-          const survival = Math.exp(-lambda * maturity);
-          const discount = Math.exp(-riskFreeRate * maturity);
-          price =
-            (coupon * notional * (1 - Math.exp(-(riskFreeRate + lambda) * maturity))) /
-              (riskFreeRate + lambda) +
-            notional * survival * discount +
-            notional * recoveryRate * (1 - survival) * discount;
-          greeks.dv01 = (-price * maturity) / 10000;
-          greeks.breakBeta = -notional * coupon * maturity * survival;
-        } else if (type === 'VARIANCE_SWAP') {
-          price = notional * (0.04 - (input.strike || 0.04));
-        }
-
-        return { price, greeks };
-      },
-    },
-    alertingService: {
-      createRule: async (input: any) => ({
-        ruleId: `rule-${Date.now()}`,
-        ...input,
-        enabled: true,
-      }),
-    },
-  };
-}
 
 export async function startKafkaConsumer(consumer: Consumer, pubsub: PubSub): Promise<void> {
   try {
@@ -190,7 +84,7 @@ export function createDeps(
       return new JWTVerifier(e.JWT_SECRET);
     })
   )(env);
-  const grpcClients = (factories.createGRPCClients ?? createDefaultGRPCClients)();
+  const upstream = (factories.createUpstreamClients ?? createUpstreamClients)(env);
 
   startKafkaConsumer(kafkaConsumer, pubsub);
 
@@ -200,7 +94,7 @@ export function createDeps(
     kafkaConsumer,
     rateLimiter,
     jwtVerifier,
-    grpcClients,
+    upstream,
   };
 }
 
@@ -219,6 +113,6 @@ export function buildContext(
     pubsub: deps.pubsub,
     rateLimiter: deps.rateLimiter,
     jwtVerifier: deps.jwtVerifier,
-    grpcClients: deps.grpcClients,
+    upstream: deps.upstream,
   };
 }

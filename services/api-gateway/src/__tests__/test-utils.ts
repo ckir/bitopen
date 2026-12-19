@@ -79,84 +79,102 @@ export function createMockContext(
       generate: jest.fn(),
       extractToken: jest.fn(),
     } as any,
-    grpcClients: {
-      signalService: {
+    upstream: {
+      signals: {
         getLatestSignal: jest.fn().mockResolvedValue({
-          signalId: `sig-${Date.now()}`,
-          curve: 'secp256k1',
-          breakProb1y: 0.15,
-          breakProb5y: 0.45,
-          expectedConstant: 1.8,
-          confidence: 0.85,
-          evidenceIds: ['ev-1', 'ev-2'],
-          modelVersion: 'v1.0',
-          timestamp: new Date().toISOString(),
+          signal: {
+            signalId: `sig-${Date.now()}`,
+            curve: 'secp256k1',
+            breakProb1y: 0.15,
+            breakProb5y: 0.45,
+            expectedConstant: 1.8,
+            confidence: 0.85,
+            evidenceIds: ['ev-1', 'ev-2'],
+            modelVersion: 'v1.0',
+            timestamp: new Date(),
+          },
         }),
-        getSignalHistory: jest.fn().mockResolvedValue({
-          edges: Array.from({ length: 10 }, (_, i) => ({
-            node: {
-              signalId: `sig-${Date.now() - i * 86400000}`,
-              curve: 'secp256k1',
-              breakProb1y: 0.15 + Math.random() * 0.05,
-              breakProb5y: 0.45 + Math.random() * 0.1,
-              expectedConstant: 1.8,
-              confidence: 0.8 + Math.random() * 0.15,
-              evidenceIds: ['ev-1'],
-              modelVersion: 'v1.0',
-              timestamp: new Date(Date.now() - i * 86400000).toISOString(),
-            },
-            cursor: Buffer.from(`${i}`).toString('base64'),
+        listSignalHistory: jest.fn().mockResolvedValue({
+          signals: Array.from({ length: 10 }, (_, i) => ({
+            signalId: `sig-${Date.now() - i * 86400000}`,
+            curve: 1,
+            breakProb1y: 0.15,
+            breakProb5y: 0.45,
+            expectedConstant: 1.8,
+            confidence: 0.85,
+            evidenceIds: ['ev-1'],
+            modelVersion: 'v1.0',
+            timestamp: new Date(Date.now() - i * 86400000),
           })),
-          pageInfo: {
-            hasPreviousPage: false,
-            startCursor: Buffer.from('0').toString('base64'),
+          nextPageToken: '',
+        }),
+      },
+      backtest: {
+        getBacktestResult: jest.fn().mockResolvedValue({
+          backtestId: 'job-1',
+          status: 'COMPLETED',
+          metrics: {
+            totalReturn: 0.25,
+            annualizedReturn: 0.25,
+            sharpeRatio: 1.5,
+            maxDrawdown: -0.15,
+            totalTrades: 42,
           },
+          completedAt: new Date(),
         }),
+        runBacktest: jest.fn().mockResolvedValue({ backtestId: `job-${Date.now()}`, status: 'QUEUED' }),
       },
-      backtestService: {
-        getResults: jest.fn().mockResolvedValue({
-          jobId: 'job-1',
-          strategyId: 'test-strategy',
-          sharpeRatio: 1.5,
-          sortinoRatio: 2.0,
-          maxDrawdown: -0.15,
-          totalReturn: 0.25,
-          trades: 42,
-        }),
-        runBacktest: jest.fn().mockResolvedValue(`job-${Date.now()}`),
-      },
-      portfolioService: {
+      portfolio: {
         optimize: jest.fn().mockResolvedValue({
-          weights: [
-            { asset: 'BTC', weight: 0.33 },
-            { asset: 'ETH', weight: 0.33 },
-            { asset: 'USDC', weight: 0.34 },
+          positions: [
+            { symbol: 'BTC', weight: 0.33, allocatedUsd: 33000 },
+            { symbol: 'ETH', weight: 0.33, allocatedUsd: 33000 },
+            { symbol: 'USDC', weight: 0.34, allocatedUsd: 34000 },
           ],
-          portfolioBeta: 0.25,
-          expectedReturn: 0.097,
+          expectedPortfolioReturn: 0.097,
+          expectedPortfolioVolatility: 0.2,
+          sharpeRatio: 0.485,
+        }),
+        estimateBetas: jest.fn(),
+        computeHedge: jest.fn(),
+      },
+      pricing: {
+        priceDigitalOption: jest.fn().mockResolvedValue({
+          price: 140000,
+          delta: 0.95,
+          expectedPayoff: 150000,
+        }),
+        priceCatBond: jest.fn().mockResolvedValue({
+          price: 950000,
+          yieldToMaturity: 0.06,
+          expectedLoss: 0.02,
+        }),
+        priceVarianceSwap: jest.fn().mockResolvedValue({
+          fairStrike: 0.04,
+          markToMarket: 0,
         }),
       },
-      derivativeService: {
-        price: jest.fn().mockResolvedValue({
-          price: 140000,
-          greeks: {
-            delta: 0.95,
-            theta: -140000,
-            rho: -5000,
-            vega: 1000,
+      alertRules: {
+        createRule: jest.fn().mockResolvedValue({
+          rule: {
+            ruleId: `rule-${Date.now()}`,
+            name: 'test-rule',
+            condition: 'breakProb1y > 0.2',
+            severity: 'high',
+            channels: ['slack'],
+            cooldownMinutes: 60,
+            enabled: true,
           },
         }),
+        listRules: jest.fn(),
+        getRule: jest.fn(),
+        deleteRule: jest.fn(),
       },
-      alertingService: {
-        createRule: jest.fn().mockResolvedValue({
-          ruleId: `rule-${Date.now()}`,
-          name: 'test-rule',
-          condition: 'breakProb1y > 0.2',
-          severity: 'high',
-          channels: ['slack'],
-          cooldownMinutes: 60,
-          enabled: true,
-        }),
+      marketData: {
+        getOhlcv: jest.fn(),
+        getTicks: jest.fn(),
+        getLatestTick: jest.fn(),
+        listSymbols: jest.fn(),
       },
     },
   };
