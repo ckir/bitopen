@@ -48,7 +48,7 @@ async def test_backtest_execution_and_results(api_client, sample_backtest_input)
         variable_values={"input": sample_backtest_input}
     )
     
-    job_id = result.get("runBacktest", {}).get("jobId")
+    job_id = result.get("runBacktest")
     assert job_id is not None, "Backtest job ID should be returned"
     
     # 2. Wait for completion (with timeout)
@@ -239,7 +239,7 @@ async def test_multiple_strategy_backtests(api_client):
             variable_values={"input": input_data}
         )
         
-        job_id = result.get("runBacktest", {}).get("jobId")
+        job_id = result.get("runBacktest")
         assert job_id is not None
         job_ids.append(job_id)
     

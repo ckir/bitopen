@@ -22,7 +22,9 @@ sys.path.insert(0, str(Path(__file__).parent))
 from conftest import (
     LATEST_SIGNAL_QUERY,
     SIGNAL_HISTORY_QUERY,
+    PROTO_HEADERS,
     api_client,
+    build_cryptanalytic_event_proto,
     kafka_producer,
     sample_cryptanalytic_event,
 )
@@ -95,7 +97,11 @@ async def test_multiple_curves_independent_signals(api_client, kafka_producer):
             "previous_constant": 2.5,
         }
         
-        await kafka_producer.send_and_wait("cryptanalytic.events.v1", json.dumps(event))
+        await kafka_producer.send_and_wait(
+            "cryptanalytic.events.v1",
+            build_cryptanalytic_event_proto(event),
+            headers=PROTO_HEADERS,
+        )
     
     # Wait for processing
     await asyncio.sleep(10)
@@ -207,13 +213,6 @@ async def test_signal_freshness(api_client, kafka_producer):
     # Should have a newer signal (or updated signal)
     assert signal2 is not None
     assert signal2["timestamp"] >= signal1["timestamp"]
-
-
-# Synchronous version for simpler test runners
-@pytest.mark.integration
-def test_preprint_to_signal_to_api_sync():
-    """Synchronous placeholder - actual async test runs with pytest-asyncio."""
-    pass
 
 
 if __name__ == "__main__":

@@ -23,7 +23,10 @@ from conftest import (
     LATEST_SIGNAL_QUERY,
     CREATE_ALERT_RULE_MUTATION,
     SIGNAL_UPDATES_SUBSCRIPTION,
+    PROTO_HEADERS,
     api_client,
+    ws_client,
+    build_signal_proto,
     kafka_producer,
     kafka_consumer,
     sample_alert_rule,
@@ -84,25 +87,28 @@ async def test_signal_triggers_alert(api_client, kafka_producer, kafka_consumer,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     
-    await kafka_producer.send_and_wait("signals.v1", json.dumps(high_signal))
+    await kafka_producer.send_and_wait(
+        "signals.v1",
+        build_signal_proto(high_signal),
+        headers=PROTO_HEADERS,
+    )
     
     # 3. Wait for alerting service to process
     await asyncio.sleep(5)
     
-    # 4. Consume from alerts topic
-    alert_received = False
-    async for msg in kafka_consumer:
-        if msg.topic == "alerts.v1":
-            alert = json.loads(msg.value)
-            assert alert["ruleId"] == rule_id
-            assert alert["severity"] == "high"
-            assert "High Break Probability" in alert["message"]
-            alert_received = True
-            break
-    
-    # Note: In test environment without full deployment, this may not trigger
-    # The test documents expected behavior
-    # assert alert_received, "Alert should have been generated"
+    # 4. Consume from alerts topic with timeout
+    async def _consume_alert() -> bool:
+        async for msg in kafka_consumer:
+            if msg.topic == "alerts.v1":
+                alert = json.loads(msg.value)
+                assert alert["ruleId"] == rule_id
+                assert alert["severity"] == "high"
+                assert "High Break Probability" in alert["message"]
+                return True
+        return False
+
+    alert_received = await asyncio.wait_for(_consume_alert(), timeout=30)
+    assert alert_received, "Alert should have been generated"
 
 
 @pytest.mark.integration
@@ -133,7 +139,11 @@ async def test_alert_cooldown_prevents_spam(api_client, kafka_producer, sample_a
             "modelVersion": "heuristic-v1",
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
-        await kafka_producer.send_and_wait("signals.v1", json.dumps(signal))
+        await kafka_producer.send_and_wait(
+            "signals.v1",
+            build_signal_proto(signal),
+            headers=PROTO_HEADERS,
+        )
         await asyncio.sleep(0.5)  # Small delay between signals
     
     # Wait for processing
@@ -179,16 +189,8 @@ async def test_alert_channels_configurable(api_client):
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_websocket_signal_subscription(api_client, kafka_producer):
+async def test_websocket_signal_subscription(ws_client, kafka_producer):
     """Test real-time signal updates via WebSocket subscription."""
-    
-    # This test requires a WebSocket client
-    # Document expected behavior for when full stack is deployed
-    
-    # 1. Subscribe to signalUpdates for secp256k1
-    # subscription = SIGNAL_UPDATES_SUBSCRIPTION
-    
-    # 2. Publish signal
     signal = {
         "signalId": str(uuid4()),
         "curve": "secp256k1",
@@ -200,13 +202,31 @@ async def test_websocket_signal_subscription(api_client, kafka_producer):
         "modelVersion": "heuristic-v1",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    
-    await kafka_producer.send_and_wait("signals.v1", json.dumps(signal))
-    await asyncio.sleep(2)
-    
-    # 3. Verify subscription receives update
-    # In test environment without WS server, this is a placeholder
-    assert signal["curve"] == "secp256k1"
+
+    async def _subscribe_and_wait():
+        async with ws_client as session:
+            subscription = session.subscribe(
+                SIGNAL_UPDATES_SUBSCRIPTION,
+                variable_values={"curve": "secp256k1"},
+            )
+            async for result in subscription:
+                update = result.get("signalUpdates")
+                if update:
+                    return update
+        return None
+
+    sub_task = asyncio.create_task(asyncio.wait_for(_subscribe_and_wait(), timeout=30))
+    await asyncio.sleep(1)
+
+    await kafka_producer.send_and_wait(
+        "signals.v1",
+        build_signal_proto(signal),
+        headers=PROTO_HEADERS,
+    )
+
+    update = await sub_task
+    assert update is not None, "Expected signal update over WebSocket subscription"
+    assert update["curve"] == "secp256k1"
 
 
 # Synchronous placeholder

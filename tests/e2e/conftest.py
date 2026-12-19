@@ -5,7 +5,11 @@ Provides fixtures for integration testing with deployed services.
 """
 
 import os
+import sys
+from pathlib import Path
 import asyncio
+import time
+import jwt
 import pytest
 import pytest_asyncio
 from typing import AsyncGenerator, Generator
@@ -16,13 +20,102 @@ import aiokafka
 from gql import Client, gql
 from gql.transport.aiohttp import AIOHTTPTransport
 from gql.transport.websockets import WebsocketsTransport
+from google.protobuf.timestamp_pb2 import Timestamp
+
+_GEN_PYTHON_SRC = Path(__file__).resolve().parents[2] / "gen" / "python" / "src"
+if str(_GEN_PYTHON_SRC) not in sys.path:
+    sys.path.insert(0, str(_GEN_PYTHON_SRC))
+
+from crypto_risk.v1 import common_pb2, events_pb2
 
 
 # Test configuration
 BASE_URL = os.environ.get("E2E_BASE_URL", "http://localhost:8080")
 WS_URL = os.environ.get("E2E_WS_URL", "ws://localhost:8080")
 KAFKA_BOOTSTRAP = os.environ.get("E2E_KAFKA_BOOTSTRAP", "localhost:9092")
-DATABASE_URL = os.environ.get("E2E_DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/crypto_risk")
+DATABASE_URL = os.environ.get("E2E_DATABASE_URL", "postgresql://crypto_risk:crypto_risk@localhost:5432/crypto_risk")
+JWT_SECRET = os.environ.get("E2E_JWT_SECRET") or os.environ.get("JWT_SECRET") or "e2e-test-jwt-secret-key-at-least-32-bytes!"
+JWT_ISSUER = os.environ.get("JWT_ISSUER", "crypto-risk-platform")
+JWT_AUDIENCE = os.environ.get("JWT_AUDIENCE", "crypto-risk-api")
+PROTO_HEADERS = [("content-type", b"application/x-protobuf")]
+
+
+def mint_jwt(role: str = "admin", sub: str | None = None) -> str:
+    """Mint a signed HS256 JWT for the given role."""
+    now = int(time.time())
+    payload = {
+        "sub": sub or f"e2e-{role}",
+        "roles": [role],
+        "iat": now,
+        "exp": now + 3600,
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+def build_cryptanalytic_event_proto(event: dict) -> bytes:
+    """Serialize a cryptanalytic event dict into CryptanalyticEvent protobuf bytes."""
+    ts = Timestamp()
+    published_ms = int(event.get("published_at", int(time.time() * 1000)))
+    ts.seconds = published_ms // 1000
+    ts.nanos = (published_ms % 1000) * 1_000_000
+
+    source_map = {
+        "eprint": common_pb2.SOURCE_EPRINT,
+        "arxiv": common_pb2.SOURCE_ARXIV,
+        "nist": common_pb2.SOURCE_NIST,
+    }
+    curve_map = {
+        "secp256k1": common_pb2.CURVE_SECP256K1,
+        "P-256": common_pb2.CURVE_P256,
+        "Ed25519": common_pb2.CURVE_ED25519,
+    }
+    claim_map = {
+        "bound_improvement": common_pb2.CLAIM_TYPE_BOUND_IMPROVEMENT,
+        "new_attack": common_pb2.CLAIM_TYPE_NEW_ATTACK,
+        "standard_update": common_pb2.CLAIM_TYPE_STANDARD_UPDATE,
+    }
+    curves = event.get("curves", ["secp256k1"])
+    curve_name = curves[0] if curves else "secp256k1"
+
+    pb = events_pb2.CryptanalyticEvent(
+        event_id=event["event_id"],
+        source=source_map.get(event.get("source", "eprint"), common_pb2.SOURCE_EPRINT),
+        title=event.get("title", ""),
+        summary=event.get("abstract", ""),
+        url=event.get("url", ""),
+        published_at=ts,
+        target_curve=curve_map.get(curve_name, common_pb2.CURVE_SECP256K1),
+        claim_type=claim_map.get(event.get("claim_type", "bound_improvement"), common_pb2.CLAIM_TYPE_BOUND_IMPROVEMENT),
+        claimed_constant=float(event.get("claimed_constant", 0.0)),
+        previous_constant=float(event.get("previous_constant", 0.0)),
+    )
+    return pb.SerializeToString()
+
+
+def build_signal_proto(signal: dict) -> bytes:
+    """Serialize a signal dict into Signal protobuf bytes."""
+    ts = Timestamp()
+    ts.seconds = int(time.time())
+
+    curve_map = {
+        "secp256k1": common_pb2.CURVE_SECP256K1,
+        "P-256": common_pb2.CURVE_P256,
+        "Ed25519": common_pb2.CURVE_ED25519,
+    }
+    pb = events_pb2.Signal(
+        signal_id=signal["signalId"],
+        curve=curve_map.get(signal.get("curve", "secp256k1"), common_pb2.CURVE_SECP256K1),
+        break_prob_1y=float(signal.get("breakProb1y", 0.0)),
+        break_prob_5y=float(signal.get("breakProb5y", 0.0)),
+        expected_constant=float(signal.get("expectedConstant", 0.0)),
+        confidence=float(signal.get("confidence", 0.0)),
+        evidence_ids=list(signal.get("evidenceIds", [])),
+        model_version=signal.get("modelVersion", "heuristic-v1"),
+        timestamp=ts,
+    )
+    return pb.SerializeToString()
 
 
 @pytest.fixture(scope="session")
@@ -69,23 +162,59 @@ async def kafka_consumer():
 
 
 @pytest.fixture(scope="session")
-async def api_client() -> AsyncGenerator:
-    """Create GraphQL client for API gateway."""
+def jwt_tokens() -> dict[str, str]:
+    """Mint signed HS256 JWTs for each role."""
+    return {
+        "admin": mint_jwt("admin"),
+        "researcher": mint_jwt("researcher"),
+        "viewer": mint_jwt("viewer"),
+    }
+
+
+def _make_api_client(token: str) -> Client:
     transport = AIOHTTPTransport(
         url=f"{BASE_URL}/graphql",
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+        },
     )
-    client = Client(transport=transport, fetch_schema_from_transport=False)
-    yield client
-    await transport.close()
+    return Client(transport=transport, fetch_schema_from_transport=False)
 
 
 @pytest.fixture(scope="session")
-async def ws_client() -> AsyncGenerator:
-    """Create WebSocket client for subscriptions."""
+async def api_client(jwt_tokens: dict[str, str]) -> AsyncGenerator:
+    """Create GraphQL client for API gateway (admin role)."""
+    token = os.environ.get("E2E_JWT_TOKEN") or jwt_tokens["admin"]
+    client = _make_api_client(token)
+    yield client
+    await client.transport.close()
+
+
+@pytest.fixture(scope="session")
+async def researcher_api_client(jwt_tokens: dict[str, str]) -> AsyncGenerator:
+    """Create GraphQL client for API gateway (researcher role)."""
+    client = _make_api_client(jwt_tokens["researcher"])
+    yield client
+    await client.transport.close()
+
+
+@pytest.fixture(scope="session")
+async def viewer_api_client(jwt_tokens: dict[str, str]) -> AsyncGenerator:
+    """Create GraphQL client for API gateway (viewer role)."""
+    client = _make_api_client(jwt_tokens["viewer"])
+    yield client
+    await client.transport.close()
+
+
+@pytest.fixture(scope="session")
+async def ws_client(jwt_tokens: dict[str, str]) -> AsyncGenerator:
+    """Create WebSocket client for subscriptions (graphql-transport-ws)."""
+    token = os.environ.get("E2E_JWT_TOKEN") or jwt_tokens["admin"]
     transport = WebsocketsTransport(
         url=f"{WS_URL}/graphql",
-        init_payload={"Authorization": f"Bearer {os.environ.get('E2E_JWT_TOKEN', 'test-token')}"},
+        init_payload={"Authorization": f"Bearer {token}"},
+        subprotocols=["graphql-transport-ws"],
     )
     client = Client(transport=transport, fetch_schema_from_transport=False)
     yield client
@@ -255,9 +384,7 @@ DERIVATIVE_PRICE_QUERY = gql("""
 
 RUN_BACKTEST_MUTATION = gql("""
     mutation RunBacktest($input: BacktestInput!) {
-        runBacktest(input: $input) {
-            jobId
-        }
+        runBacktest(input: $input)
     }
 """)
 
