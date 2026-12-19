@@ -60,14 +60,6 @@ class CryptanalyticEvent(BaseModel):
     previous_constant: float | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
-    def model_copy(self, update: dict | None = None, **kwargs):
-        """Create a copy with updates."""
-        data = self.model_dump()
-        if update:
-            data.update(update)
-        data.update(kwargs)
-        return self.__class__(**data)
-
 
 class Signal(BaseModel):
     """Generated trading signal."""

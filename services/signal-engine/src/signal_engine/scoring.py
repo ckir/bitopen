@@ -49,10 +49,6 @@ class HeuristicScorer:
     # ECDLP constants for secp256k1/P-256
     BASE_CONSTANT = 3.46  # sqrt(pi/2) ~ 1.25 * sqrt(n) for Pollard's rho
 
-    def __init__(self, base_prior: BetaPrior | None = None):
-        self.base_prior = base_prior or BetaPrior(alpha=1, beta=99)  # 1% prior
-        self._bayesian_updaters: dict[Curve, BetaPrior] = {}
-
     def credibility(self, source: SourceCredibility) -> float:
         """Get credibility weight for a source."""
         return getattr(self.SOURCE_WEIGHTS, source.value.upper(), 0.5)
