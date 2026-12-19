@@ -58,6 +58,8 @@ jobs:
         run: make verify-rust
       - name: Verify Go
         run: make verify-go
+      - name: Install TypeScript dependencies
+        run: npm ci --prefix services/api-gateway
       - name: Verify TypeScript
         run: make verify-ts
 
