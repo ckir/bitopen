@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: crypto-risk
+  labels:
+    name: crypto-risk
+    istio-injection: enabled

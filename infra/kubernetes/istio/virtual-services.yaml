@@ -1,0 +1,233 @@
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: api-gateway
+  namespace: crypto-risk
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - crypto-risk-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /graphql
+      route:
+        - destination:
+            host: api-gateway.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+      retries:
+        attempts: 3
+        perTryTimeout: 10s
+        retryOn: connect-failure,refused-stream,unavailable,cancelled,retriable-status-codes
+      timeout: 30s
+    - match:
+        - uri:
+            prefix: /api/v1
+      route:
+        - destination:
+            host: api-gateway.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+      retries:
+        attempts: 3
+        perTryTimeout: 10s
+      timeout: 30s
+    - match:
+        - uri:
+            prefix: /ws
+      route:
+        - destination:
+            host: api-gateway.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+      websocketUpgrade: true
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: ingestion-service
+  namespace: crypto-risk
+spec:
+  hosts:
+    - ingestion-service
+  http:
+    - route:
+        - destination:
+            host: ingestion-service.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: signal-engine
+  namespace: crypto-risk
+spec:
+  hosts:
+    - signal-engine
+  http:
+    - route:
+        - destination:
+            host: signal-engine.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: market-data-service
+  namespace: crypto-risk
+spec:
+  hosts:
+    - market-data-service
+  http:
+    - route:
+        - destination:
+            host: market-data-service.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: backtest-engine
+  namespace: crypto-risk
+spec:
+  hosts:
+    - backtest-engine
+  http:
+    - route:
+        - destination:
+            host: backtest-engine.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: portfolio-optimizer
+  namespace: crypto-risk
+spec:
+  hosts:
+    - portfolio-optimizer
+  http:
+    - route:
+        - destination:
+            host: portfolio-optimizer.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: derivative-pricer
+  namespace: crypto-risk
+spec:
+  hosts:
+    - derivative-pricer
+  http:
+    - route:
+        - destination:
+            host: derivative-pricer.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: alerting-service
+  namespace: crypto-risk
+spec:
+  hosts:
+    - alerting-service
+  http:
+    - route:
+        - destination:
+            host: alerting-service.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: research-api
+  namespace: crypto-risk
+spec:
+  hosts:
+    - research-api
+  http:
+    - route:
+        - destination:
+            host: research-api.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  hosts:
+    - "grafana.crypto-risk.local"
+  gateways:
+    - monitoring-gateway
+  http:
+    - route:
+        - destination:
+            host: grafana.monitoring.svc.cluster.local
+            port:
+              number: 3000
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  hosts:
+    - "prometheus.crypto-risk.local"
+  gateways:
+    - monitoring-gateway
+  http:
+    - route:
+        - destination:
+            host: prometheus.monitoring.svc.cluster.local
+            port:
+              number: 9090
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: tempo
+  namespace: monitoring
+spec:
+  hosts:
+    - "tempo.crypto-risk.local"
+  gateways:
+    - monitoring-gateway
+  http:
+    - route:
+        - destination:
+            host: tempo.monitoring.svc.cluster.local
+            port:
+              number: 3200
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  hosts:
+    - "loki.crypto-risk.local"
+  gateways:
+    - monitoring-gateway
+  http:
+    - route:
+        - destination:
+            host: loki.monitoring.svc.cluster.local
+            port:
+              number: 3100

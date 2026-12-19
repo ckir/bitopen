@@ -1,0 +1,221 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-credentials
+  namespace: data
+type: Opaque
+stringData:
+  MINIO_ROOT_USER: "minioadmin"
+  MINIO_ROOT_PASSWORD: "changeme-in-production"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: minio-config
+  namespace: data
+data:
+  init-buckets.sh: |
+    #!/bin/sh
+    set -e
+    
+    # Wait for MinIO to be ready
+    until mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" 2>/dev/null; do
+      echo "Waiting for MinIO..."
+      sleep 2
+    done
+    
+    # Create buckets
+    buckets="cryptanalytic-preprints signals market-data backtest-results model-artifacts derivative-pricing portfolio-data"
+    
+    for bucket in $buckets; do
+      if mc ls local/$bucket >/dev/null 2>&1; then
+        echo "Bucket $bucket already exists"
+      else
+        mc mb local/$bucket
+        echo "Created bucket: $bucket"
+      fi
+      
+      # Set bucket policies for public read where needed
+      case $bucket in
+        cryptanalytic-preprints|signals)
+          mc anonymous set download local/$bucket
+          ;;
+      esac
+    done
+    
+    # Set up bucket lifecycle for market-data (auto-expire after 90 days)
+    cat > /tmp/lifecycle.json <<EOF
+    {
+      "Rules": [
+        {
+          "ID": "ExpireOldMarketData",
+          "Status": "Enabled",
+          "Expiration": {
+            "Days": 90
+          },
+          "Filter": {
+            "Prefix": ""
+          }
+        }
+      ]
+    }
+    EOF
+    mc ilm rule import local/market-data /tmp/lifecycle.json
+    
+    # Set up bucket lifecycle for backtest-results (keep 1 year)
+    cat > /tmp/lifecycle-backtest.json <<EOF
+    {
+      "Rules": [
+        {
+          "ID": "ExpireOldBacktests",
+          "Status": "Enabled",
+          "Expiration": {
+            "Days": 365
+          },
+          "Filter": {
+            "Prefix": ""
+          }
+        }
+      ]
+    }
+    EOF
+    mc ilm rule import local/backtest-results /tmp/lifecycle-backtest.json
+    
+    echo "All buckets initialized"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio
+  namespace: data
+  labels:
+    app: minio
+spec:
+  serviceName: minio
+  replicas: 4
+  selector:
+    matchLabels:
+      app: minio
+  template:
+    metadata:
+      labels:
+        app: minio
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/minio/v2/metrics/cluster"
+    spec:
+      containers:
+        - name: minio
+          image: minio/minio:RELEASE.2024-01-16T16-07-38Z
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              minio server /data --console-address ":9001" &
+              sleep 5
+              /scripts/init-buckets.sh
+          ports:
+            - containerPort: 9000
+              name: api
+            - containerPort: 9001
+              name: console
+            - containerPort: 9090
+              name: metrics
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: minio-credentials
+                  key: MINIO_ROOT_USER
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: minio-credentials
+                  key: MINIO_ROOT_PASSWORD
+            - name: MINIO_PROMETHEUS_AUTH_TYPE
+              value: "public"
+            - name: MINIO_PROMETHEUS_URL
+              value: "http://prometheus.monitoring.svc.cluster.local:9090"
+          volumeMounts:
+            - name: minio-data
+              mountPath: /data
+            - name: init-script
+              mountPath: /scripts
+          resources:
+            requests:
+              memory: "1Gi"
+              cpu: "500m"
+            limits:
+              memory: "2Gi"
+              cpu: "1"
+          readinessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: 9000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: 9000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      volumes:
+        - name: init-script
+          configMap:
+            name: minio-config
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: minio-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: fast-storage
+        resources:
+          requests:
+            storage: 50Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: data
+  labels:
+    app: minio
+spec:
+  type: ClusterIP
+  ports:
+    - port: 9000
+      targetPort: 9000
+      protocol: TCP
+      name: api
+    - port: 9001
+      targetPort: 9001
+      protocol: TCP
+      name: console
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: metrics
+  selector:
+    app: minio
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio-headless
+  namespace: data
+  labels:
+    app: minio
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: 9000
+      targetPort: 9000
+      protocol: TCP
+      name: api
+  selector:
+    app: minio

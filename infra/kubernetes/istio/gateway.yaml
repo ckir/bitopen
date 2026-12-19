@@ -1,0 +1,111 @@
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: crypto-risk-gateway
+  namespace: crypto-risk
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      tls:
+        httpsRedirect: true
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      tls:
+        mode: ISTIO_MUTUAL
+    - port:
+        number: 8080
+        name: grpc
+        protocol: HTTP
+      tls:
+        mode: ISTIO_MUTUAL
+    - port:
+        number: 15443
+        name: tls-grafana
+        protocol: TLS
+      tls:
+        mode: PASSTHROUGH
+---
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: monitoring-gateway
+  namespace: monitoring
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 3000
+        name: http-grafana
+        protocol: HTTP
+      hosts:
+        - "grafana.crypto-risk.local"
+    - port:
+        number: 9090
+        name: http-prometheus
+        protocol: HTTP
+      hosts:
+        - "prometheus.crypto-risk.local"
+    - port:
+        number: 3200
+        name: http-tempo
+        protocol: HTTP
+      hosts:
+        - "tempo.crypto-risk.local"
+    - port:
+        number: 3100
+        name: http-loki
+        protocol: HTTP
+      hosts:
+        - "loki.crypto-risk.local"
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: crypto-risk-dr
+  namespace: crypto-risk
+spec:
+  host: "*.crypto-risk.svc.cluster.local"
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 1000
+      http:
+        h2UpgradePolicy: UPGRADE
+        http1MaxPendingRequests: 1000
+        http2MaxRequests: 1000
+    loadBalancer:
+      simple: LEAST_REQUEST
+    tls:
+      mode: ISTIO_MUTUAL
+---
+apiVersion: networking.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: crypto-risk
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: networking.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: crypto-risk
+spec:
+  selector: {}
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/crypto-risk/sa/*"]
+    - to:
+        - operation:
+            ports: ["8080", "9090"]
