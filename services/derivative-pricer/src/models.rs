@@ -41,6 +41,8 @@ pub struct VarianceSwapParams {
     pub kappa: f64,    // mean reversion speed
     pub theta: f64,    // long-term mean
     pub sigma: f64,    // vol of vol
+    pub risk_free_rate: f64,
+    pub initial_value: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,18 +71,30 @@ pub enum PricingError {
     NoAnalyticalSolution,
 }
 
+pub const MAX_PATHS: usize = 10_000_000;
+
+pub fn validate_n_paths(n_paths: usize) -> Result<(), PricingError> {
+    if n_paths == 0 || n_paths > MAX_PATHS {
+        return Err(PricingError::InvalidParameter(format!(
+            "n_paths must be in 1..={}",
+            MAX_PATHS
+        )));
+    }
+    Ok(())
+}
+
 impl DigitalOptionParams {
     pub fn validate(&self) -> Result<(), PricingError> {
-        if self.notional <= 0.0 {
-            return Err(PricingError::InvalidParameter("Notional must be positive".into()));
+        if !self.notional.is_finite() || self.notional <= 0.0 {
+            return Err(PricingError::InvalidParameter("Notional must be finite and positive".into()));
         }
-        if self.expiry <= 0.0 {
-            return Err(PricingError::InvalidParameter("Expiry must be positive".into()));
+        if !self.expiry.is_finite() || self.expiry <= 0.0 {
+            return Err(PricingError::InvalidParameter("Expiry must be finite and positive".into()));
         }
-        if !(0.0..=1.0).contains(&self.break_prob_1y) {
-            return Err(PricingError::InvalidParameter("Break probability must be in [0,1]".into()));
+        if !self.break_prob_1y.is_finite() || self.break_prob_1y < 0.0 || self.break_prob_1y >= 1.0 {
+            return Err(PricingError::InvalidParameter("Break probability must be finite and in [0, 1)".into()));
         }
-        if self.risk_free_rate < -0.1 || self.risk_free_rate > 1.0 {
+        if !self.risk_free_rate.is_finite() || self.risk_free_rate < -0.1 || self.risk_free_rate > 1.0 {
             return Err(PricingError::InvalidParameter("Risk-free rate out of reasonable range".into()));
         }
         Ok(())
@@ -89,22 +103,22 @@ impl DigitalOptionParams {
 
 impl CatBondParams {
     pub fn validate(&self) -> Result<(), PricingError> {
-        if self.principal <= 0.0 {
-            return Err(PricingError::InvalidParameter("Principal must be positive".into()));
+        if !self.principal.is_finite() || self.principal <= 0.0 {
+            return Err(PricingError::InvalidParameter("Principal must be finite and positive".into()));
         }
-        if self.maturity <= 0.0 {
-            return Err(PricingError::InvalidParameter("Maturity must be positive".into()));
+        if !self.maturity.is_finite() || self.maturity <= 0.0 {
+            return Err(PricingError::InvalidParameter("Maturity must be finite and positive".into()));
         }
-        if !(0.0..=1.0).contains(&self.break_prob_1y) {
-            return Err(PricingError::InvalidParameter("Break probability must be in [0,1]".into()));
+        if !self.break_prob_1y.is_finite() || self.break_prob_1y < 0.0 || self.break_prob_1y >= 1.0 {
+            return Err(PricingError::InvalidParameter("Break probability must be finite and in [0, 1)".into()));
         }
-        if !(0.0..=1.0).contains(&self.recovery_rate) {
-            return Err(PricingError::InvalidParameter("Recovery rate must be in [0,1]".into()));
+        if !self.recovery_rate.is_finite() || !(0.0..=1.0).contains(&self.recovery_rate) {
+            return Err(PricingError::InvalidParameter("Recovery rate must be finite and in [0,1]".into()));
         }
-        if self.coupon < 0.0 || self.coupon > 1.0 {
+        if !self.coupon.is_finite() || self.coupon < 0.0 || self.coupon > 1.0 {
             return Err(PricingError::InvalidParameter("Coupon out of reasonable range".into()));
         }
-        if self.risk_free_rate < -0.1 || self.risk_free_rate > 1.0 {
+        if !self.risk_free_rate.is_finite() || self.risk_free_rate < -0.1 || self.risk_free_rate > 1.0 {
             return Err(PricingError::InvalidParameter("Risk-free rate out of reasonable range".into()));
         }
         Ok(())
@@ -113,17 +127,29 @@ impl CatBondParams {
 
 impl VarianceSwapParams {
     pub fn validate(&self) -> Result<(), PricingError> {
-        if self.notional <= 0.0 {
-            return Err(PricingError::InvalidParameter("Notional must be positive".into()));
+        if !self.strike.is_finite() {
+            return Err(PricingError::InvalidParameter("Strike must be finite".into()));
         }
-        if self.maturity <= 0.0 {
-            return Err(PricingError::InvalidParameter("Maturity must be positive".into()));
+        if !self.notional.is_finite() || self.notional <= 0.0 {
+            return Err(PricingError::InvalidParameter("Notional must be finite and positive".into()));
         }
-        if self.kappa <= 0.0 {
-            return Err(PricingError::InvalidParameter("Kappa must be positive".into()));
+        if !self.maturity.is_finite() || self.maturity <= 0.0 {
+            return Err(PricingError::InvalidParameter("Maturity must be finite and positive".into()));
         }
-        if self.sigma < 0.0 {
-            return Err(PricingError::InvalidParameter("Sigma must be non-negative".into()));
+        if !self.kappa.is_finite() || self.kappa <= 0.0 {
+            return Err(PricingError::InvalidParameter("Kappa must be finite and positive".into()));
+        }
+        if !self.theta.is_finite() {
+            return Err(PricingError::InvalidParameter("Theta must be finite".into()));
+        }
+        if !self.sigma.is_finite() || self.sigma < 0.0 {
+            return Err(PricingError::InvalidParameter("Sigma must be finite and non-negative".into()));
+        }
+        if !self.risk_free_rate.is_finite() || self.risk_free_rate < -0.1 || self.risk_free_rate > 1.0 {
+            return Err(PricingError::InvalidParameter("Risk-free rate out of reasonable range".into()));
+        }
+        if !self.initial_value.is_finite() {
+            return Err(PricingError::InvalidParameter("Initial value must be finite".into()));
         }
         Ok(())
     }

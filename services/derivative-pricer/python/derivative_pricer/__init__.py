@@ -15,6 +15,8 @@ try:
         price_variance_swap as _price_variance_swap,
         greeks_digital_break_option as _greeks_digital_break_option,
         greeks_cat_bond as _greeks_cat_bond,
+        migration_forward as _migration_forward,
+        scenario_shock as _scenario_shock,
         CIR, OU, GBM,
     )
 except ImportError:
@@ -24,6 +26,8 @@ except ImportError:
     _price_variance_swap = None
     _greeks_digital_break_option = None
     _greeks_cat_bond = None
+    _migration_forward = None
+    _scenario_shock = None
     CIR = OU = GBM = None
 
 
@@ -39,6 +43,8 @@ __all__ = [
     "greeks_cat_bond",
     "price_digital_break_option_batch",
     "price_cat_bond_batch",
+    "migration_forward",
+    "scenario_shock",
     "BreakProbProcess",
     "CIR", "OU", "GBM",
 ]
@@ -116,6 +122,8 @@ def price_variance_swap(
     theta: float = 0.1,
     sigma: float = 0.3,
     n_paths: int = 50_000,
+    risk_free_rate: float = 0.05,
+    initial_value: float | None = None,
 ) -> float:
     """
     Price a variance swap on break probability process.
@@ -139,7 +147,53 @@ def price_variance_swap(
         raise RuntimeError("Rust extension not compiled. Run 'maturin develop' first.")
     
     return _price_variance_swap(
-        strike, notional, maturity, break_prob_process, kappa, theta, sigma, n_paths
+        strike,
+        notional,
+        maturity,
+        break_prob_process,
+        kappa,
+        theta,
+        sigma,
+        n_paths,
+        risk_free_rate,
+        initial_value,
+    )
+
+
+def migration_forward(
+    spot_ratio: float,
+    r_pqc: float,
+    r_btc: float,
+    t: float,
+) -> float:
+    """Compute covered interest parity forward for PQC/BTC migration ratio."""
+    if _migration_forward is None:
+        raise RuntimeError("Rust extension not compiled. Run 'maturin develop' first.")
+    return _migration_forward(spot_ratio, r_pqc, r_btc, t)
+
+
+def scenario_shock(
+    principal: float,
+    coupon: float,
+    maturity: float,
+    break_prob_1y: float,
+    recovery_rate: float,
+    risk_free_rate: float,
+    break_prob_shock: float = 0.0,
+    rate_shock: float = 0.0,
+) -> dict[str, float]:
+    """Run a scenario shock on a catastrophe bond."""
+    if _scenario_shock is None:
+        raise RuntimeError("Rust extension not compiled. Run 'maturin develop' first.")
+    return _scenario_shock(
+        principal,
+        coupon,
+        maturity,
+        break_prob_1y,
+        recovery_rate,
+        risk_free_rate,
+        break_prob_shock,
+        rate_shock,
     )
 
 
