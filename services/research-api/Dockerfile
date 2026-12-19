@@ -16,7 +16,7 @@ COPY pyproject.toml ./
 
 # Install Python dependencies
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir -e ".[dev,notebook]"
+    pip install --no-cache-dir -e ".[notebook]"
 
 # Production stage
 FROM python:3.11-slim AS production

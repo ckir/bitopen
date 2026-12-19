@@ -29,17 +29,18 @@ class ResearchKernelGatewayApp(KernelGatewayApp):
     
     # Kernel environment
     env_whitelist = [
-        "DATABASE_URL",
+        "RESEARCH_DATABASE_URL",
         "MINIO_ENDPOINT",
-        "MINIO_ACCESS_KEY",
-        "MINIO_SECRET_KEY",
         "MINIO_BUCKET",
         "MLFLOW_TRACKING_URI",
         "KAFKA_BOOTSTRAP_SERVERS",
     ]
     
     # CORS
-    allow_origin = "*"
+    allow_origin = os.environ.get(
+        "KERNEL_GATEWAY_ALLOWED_ORIGINS",
+        "http://localhost:3000",
+    )
     allow_credentials = True
     allow_headers = ["Content-Type", "Authorization"]
     
@@ -49,8 +50,15 @@ class ResearchKernelGatewayApp(KernelGatewayApp):
 
 def main():
     """Entry point for kernel gateway."""
+    token = os.environ.get("KERNEL_GATEWAY_TOKEN", "")
+    dev_unsafe = os.environ.get("DEV_UNSAFE_NO_AUTH", "").lower() == "true"
+    if not dev_unsafe and len(token) < 32:
+        raise RuntimeError(
+            "KERNEL_GATEWAY_TOKEN must be set and at least 32 characters long "
+            "(or set DEV_UNSAFE_NO_AUTH=true for local development)"
+        )
     app = ResearchKernelGatewayApp()
-    app.initialize([])
+    app.initialize()
     app.start()
 
 

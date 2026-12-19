@@ -26,6 +26,14 @@ spec:
         runAsNonRoot: true
         runAsUser: 1001
         fsGroup: 1001
+      initContainers:
+        - name: seed-notebooks
+          image: crypto-risk/research-api:latest
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "cp -rn /app/src/research_api/notebooks/. /home/jovyan/notebooks/"]
+          volumeMounts:
+            - name: notebooks
+              mountPath: /home/jovyan/notebooks
       containers:
         - name: research-api
           image: crypto-risk/research-api:latest
@@ -90,6 +98,9 @@ spec:
             httpGet:
               path: /api/kernels
               port: 8888
+              httpHeaders:
+                - name: Authorization
+                  value: "token $(KERNEL_GATEWAY_TOKEN)"
             initialDelaySeconds: 30
             periodSeconds: 30
             timeoutSeconds: 10
@@ -98,6 +109,9 @@ spec:
             httpGet:
               path: /api/kernels
               port: 8888
+              httpHeaders:
+                - name: Authorization
+                  value: "token $(KERNEL_GATEWAY_TOKEN)"
             initialDelaySeconds: 10
             periodSeconds: 10
             timeoutSeconds: 5

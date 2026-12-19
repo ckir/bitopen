@@ -8,6 +8,8 @@ Provides:
 - Experiment tracking
 """
 
+import hashlib
+import hmac
 import logging
 import os
 from pathlib import Path
@@ -21,6 +23,23 @@ from mlflow.entities import ViewType
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+
+class UntrustedModelError(Exception):
+    """Raised when a model artifact fails HMAC-SHA256 signature verification."""
+
+
+def _compute_dir_hmac(directory: Path, key: bytes) -> str:
+    """Compute HMAC-SHA256 over all files in directory sorted by relative path."""
+    mac = hmac.new(key, digestmod=hashlib.sha256)
+    for file_path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        rel = file_path.relative_to(directory).as_posix().encode("utf-8")
+        mac.update(rel)
+        mac.update(b"\x00")
+        with file_path.open("rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                mac.update(chunk)
+    return mac.hexdigest()
 
 
 class ModelRegistry:
@@ -133,6 +152,7 @@ class ModelRegistry:
                 )
             
             run_id = run.info.run_id
+            self._sign_run_model(run_id, "model")
             logger.info(f"Logged model to run {run_id} in experiment {experiment_name}")
             return run_id
     
@@ -177,7 +197,38 @@ class ModelRegistry:
                 registered_model_name=model_name,
             )
             
+            self._sign_run_model(run.info.run_id, "model")
             return run.info.run_id
+
+    def _get_signing_key(self) -> bytes:
+        """Return MODEL_SIGNING_KEY bytes or raise UntrustedModelError."""
+        key = os.environ.get("MODEL_SIGNING_KEY", "")
+        if not key:
+            raise UntrustedModelError("MODEL_SIGNING_KEY environment variable is not set")
+        return key.encode("utf-8")
+
+    def _sign_run_model(self, run_id: str, artifact_path: str = "model") -> None:
+        """Sign logged model directory and store HMAC-SHA256 in run tag."""
+        key = self._get_signing_key()
+        local_dir = Path(self.client.download_artifacts(run_id, artifact_path))
+        sig = _compute_dir_hmac(local_dir, key)
+        self.client.set_tag(run_id, "artifact_hmac_sha256", sig)
+
+    def _verify_run_model(self, run_id: str, artifact_path: str = "model") -> None:
+        """Verify run's artifact_hmac_sha256 tag before loading model."""
+        key = self._get_signing_key()
+        run = self.client.get_run(run_id)
+        expected_sig = (run.data.tags or {}).get("artifact_hmac_sha256")
+        if not expected_sig:
+            raise UntrustedModelError(
+                f"Run {run_id} is missing artifact_hmac_sha256 signature tag"
+            )
+        local_dir = Path(self.client.download_artifacts(run_id, artifact_path))
+        actual_sig = _compute_dir_hmac(local_dir, key)
+        if not hmac.compare_digest(actual_sig, expected_sig):
+            raise UntrustedModelError(
+                f"Run {run_id} failed artifact_hmac_sha256 verification"
+            )
     
     def get_best_model(
         self,
@@ -215,6 +266,7 @@ class ModelRegistry:
             raise ValueError(f"No runs found in experiment {experiment_name}")
         
         best_run = runs[0]
+        self._verify_run_model(best_run.info.run_id, "model")
         model_uri = f"runs:/{best_run.info.run_id}/model"
         model = mlflow.sklearn.load_model(model_uri)
         
@@ -240,6 +292,7 @@ class ModelRegistry:
             raise ValueError(f"No model versions found for {model_name} in stage {stage}")
         
         latest = versions[0]
+        self._verify_run_model(latest.run_id, "model")
         model_uri = f"models:/{model_name}/{latest.version}"
         model = mlflow.sklearn.load_model(model_uri)
         
@@ -291,6 +344,31 @@ class ModelRegistry:
         model_uri: str,
     ) -> Any:
         """Load model from MLflow URI (runs:/, models:/, or local path)."""
+        if model_uri.startswith("runs:/"):
+            parts = model_uri[len("runs:/"):].split("/", 1)
+            run_id = parts[0]
+            artifact_path = parts[1] if len(parts) > 1 else "model"
+            self._verify_run_model(run_id, artifact_path)
+        elif model_uri.startswith("models:/"):
+            parts = model_uri[len("models:/"):].split("/", 1)
+            model_name = parts[0]
+            version_or_stage = parts[1] if len(parts) > 1 else "Production"
+            if version_or_stage.isdigit():
+                mv = self.client.get_model_version(model_name, version_or_stage)
+            else:
+                versions = self.client.get_latest_versions(
+                    model_name, stages=[version_or_stage]
+                )
+                if not versions:
+                    raise UntrustedModelError(
+                        f"No model version found for {model_name}/{version_or_stage}"
+                    )
+                mv = versions[0]
+            self._verify_run_model(mv.run_id, "model")
+        else:
+            raise UntrustedModelError(
+                f"Cannot verify signature for unsupported model URI: {model_uri}"
+            )
         return mlflow.sklearn.load_model(model_uri)
     
     def search_runs(

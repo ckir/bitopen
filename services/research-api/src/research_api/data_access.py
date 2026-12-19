@@ -70,6 +70,8 @@ class DataAccessLayer:
         self.Session = sessionmaker(bind=self.engine)
         
         # MinIO
+        self.minio_secure = minio_secure
+        self.minio_scheme = "https" if minio_secure else "http"
         self.minio_client = Minio(
             minio_endpoint,
             access_key=minio_access_key,
@@ -119,13 +121,6 @@ class DataAccessLayer:
         with self.engine.connect() as conn:
             result = conn.execute(text(sql), params or {})
             return result.scalar()
-    
-    def execute_update(self, sql: str, params: dict | None = None) -> int:
-        """Execute UPDATE/INSERT/DELETE and return row count."""
-        with self.engine.connect() as conn:
-            result = conn.execute(text(sql), params or {})
-            conn.commit()
-            return result.rowcount
     
     def get_signals(
         self,
