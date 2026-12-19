@@ -1,5 +1,5 @@
 import { ApolloServer } from '@apollo/server';
-import { expressMiddleware } from '@apollo/server/express4';
+import { expressMiddleware } from '@as-integrations/express5';
 import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer';
 import { makeExecutableSchema } from '@graphql-tools/schema';
 import { WebSocketServer } from 'ws';
@@ -77,7 +77,7 @@ async function startServer() {
     rateLimitMiddleware,
     expressMiddleware(server, {
       context: async ({ req }: { req: any }) => createContext(req),
-    }) as any
+    })
   );
 
   // Health check endpoint (no auth/rate limit)
