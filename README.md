@@ -143,7 +143,7 @@ MINIO_ENDPOINT=minio:9000
 
 ```bash
 # Python unit tests
-pytest services/signal-engine/python/tests/
+pytest services/signal-engine/tests/
 pytest services/portfolio-optimizer/tests/
 pytest services/backtest-engine/tests/
 pytest services/research-api/tests/

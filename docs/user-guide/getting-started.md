@@ -110,7 +110,7 @@ curl -X POST https://api.crypto-risk.example.com/graphql \
   -H "Authorization: Bearer $JWT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { runBacktest(input: { strategyId: \"EventDrivenMomentum\", startDate: \"2026-01-01T00:00:00Z\", endDate: \"2026-12-31T23:59:59Z\", initialCapital: 1000000 }) { jobId } }"
+    "query": "mutation { runBacktest(input: { strategyId: \"EventDrivenMomentum\", startDate: \"2026-01-01T00:00:00Z\", endDate: \"2026-12-31T23:59:59Z\", initialCapital: 1000000 }) }"
   }'
 ```
 
@@ -143,7 +143,7 @@ curl -X POST https://api.crypto-risk.example.com/graphql \
   -H "Authorization: Bearer $JWT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "mutation { createAlertRule(input: { name: \"High Break Prob\", condition: \"breakProb1y > 0.2 AND confidence > 0.7\", severity: \"high\", channels: [\"slack\", \"webhook\"], cooldownMinutes: 60 }) { ruleId } }"
+    "query": "mutation { createAlertRule(input: { name: \"High Break Prob\", condition: \"signal.break_prob_1y > 0.2 && signal.confidence > 0.7\", severity: \"high\", channels: [\"slack\", \"webhook\"], cooldownMinutes: 60 }) { ruleId } }"
   }'
 ```
 

@@ -51,6 +51,12 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: |
+        JWT bearer authentication (`Authorization: Bearer <token>`).
+        RBAC roles enforced via JWT `role` / `roles` claims:
+        - `viewer`: read-only access to signals, market data, and backtest results
+        - `analyst`: submit backtests, run portfolio optimizations, price derivatives, manage alert rules
+        - `admin`: full administrative access including system configuration and user/role management
     ApiKeyAuth:
       type: apiKey
       in: header

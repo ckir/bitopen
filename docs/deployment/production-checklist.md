@@ -66,7 +66,7 @@
 - [ ] ConfigMap: exchange endpoints, symbols, reconnect intervals
 - [ ] Secret: Exchange API keys (Binance, Coinbase, Deribit)
 - [ ] Deployment: 3 replicas (1 per exchange), 2 CPU / 4 GiB
-- [ ] gRPC server on port 9090 with reflection
+- [ ] gRPC server on port 50051 with reflection (health/metrics on port 9090)
 - [ ] Metrics: tick rate, WebSocket reconnects, latency p99, buffer lag
 
 ### Backtest Engine (Python + Ray)
@@ -332,7 +332,7 @@ curl -X POST https://api.crypto-risk.example.com/graphql \
 # 4. Backtest submission
 curl -X POST https://api.crypto-risk.example.com/graphql \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"query": "mutation { runBacktest(input: { strategyId: \"EventDrivenMomentum\", startDate: \"2026-01-01\", endDate: \"2026-01-31\", initialCapital: 100000 }) { jobId } }"}'
+  -d '{"query": "mutation { runBacktest(input: { strategyId: \"EventDrivenMomentum\", startDate: \"2026-01-01\", endDate: \"2026-01-31\", initialCapital: 100000 }) }"}'
 
 # 5. Portfolio optimization
 curl -X POST https://api.crypto-risk.example.com/graphql \
@@ -347,7 +347,7 @@ curl -X POST https://api.crypto-risk.example.com/graphql \
 # 7. Alert rule
 curl -X POST https://api.crypto-risk.example.com/graphql \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"query": "mutation { createAlertRule(input: { name: \"Test\", condition: \"breakProb1y > 0.5\", severity: \"low\", channels: [\"webhook\"], cooldownMinutes: 60 }) { ruleId } }"}'
+  -d '{"query": "mutation { createAlertRule(input: { name: \"Test\", condition: \"signal.break_prob_1y > 0.5\", severity: \"low\", channels: [\"webhook\"], cooldownMinutes: 60 }) { ruleId } }"}'
 ```
 
 ### Load Test

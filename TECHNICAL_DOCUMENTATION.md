@@ -627,13 +627,19 @@ spec:
             cpu: "1000m"
 ```
 
-### ServiceMonitors (Prometheus)
+### ServiceMonitors (Prometheus) & Ports
 
-Each service exposes `/metrics` on port 9090 with standardized metrics:
-- `*_requests_total` (Counter)
-- `*_latency_seconds` (Histogram)
-- `*_errors_total` (Counter)
-- Service-specific gauges (portfolio_beta, hedge_cost_bps, etc.)
+Each service exposes:
+- **gRPC**: port `50051` (with gRPC reflection enabled)
+- **Health & Prometheus Metrics**: port `9090` (`/health`, `/metrics`) with standardized metrics:
+  - `*_requests_total` (Counter)
+  - `*_latency_seconds` (Histogram)
+  - `*_errors_total` (Counter)
+  - Service-specific gauges (portfolio_beta, hedge_cost_bps, etc.)
+
+### Conventions & Wire Formats
+- **Downside Crypto-Beta Convention**: `beta_crypto` measures downside sensitivity to cryptographic break events; portfolio optimization constrains `beta_crypto <= max_crypto_beta` (non-negative cap on downside exposure).
+- **Kafka Payloads**: Inter-service Kafka topics use binary Protobuf serialization (`application/x-protobuf`) defined in `schemas/proto/`.
 
 ### Infrastructure
 
