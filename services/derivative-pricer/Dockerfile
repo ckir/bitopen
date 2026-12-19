@@ -14,10 +14,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install maturin
 RUN pip install --no-cache-dir --break-system-packages maturin
 
-# Copy Rust source
-COPY Cargo.toml .
-COPY src/ ./src/
-COPY python/ ./python/
+# Copy Rust source (root build context)
+COPY services/derivative-pricer/Cargo.toml .
+COPY services/derivative-pricer/src/ ./src/
+COPY services/derivative-pricer/python/ ./python/
+COPY services/derivative-pricer/pyproject.toml .
 
 # Build Python wheel
 RUN maturin build --release --out dist
@@ -33,11 +34,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy wheel from builder
+# Copy wheel from builder and generated proto package
 COPY --from=rust-builder /app/dist/*.whl /tmp/
+COPY gen/python/ /tmp/gen-python/
 
-# Install the wheel
-RUN pip install --no-cache-dir --break-system-packages /tmp/*.whl && rm -f /tmp/*.whl
+# Install the wheel and generated proto package
+RUN pip install --no-cache-dir --break-system-packages /tmp/*.whl /tmp/gen-python/ && rm -rf /tmp/*.whl /tmp/gen-python/
 
 # Create non-root user
 RUN adduser --disabled-password --gecos "" --uid 1000 appuser \
@@ -45,6 +47,6 @@ RUN adduser --disabled-password --gecos "" --uid 1000 appuser \
 
 USER appuser
 
-EXPOSE 8080 9090
+EXPOSE 50051 9090
 
-CMD ["python", "-c", "from derivative_pricer import price_digital_break_option; print('Derivative pricer ready')"]
+CMD ["python", "-m", "derivative_pricer.server"]

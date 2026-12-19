@@ -26,8 +26,8 @@ spec:
         image: crypto-risk/derivative-pricer:latest
         imagePullPolicy: IfNotPresent
         ports:
-        - containerPort: 8080
-          name: http
+        - containerPort: 50051
+          name: grpc
         - containerPort: 9090
           name: metrics
         resources:
@@ -38,15 +38,13 @@ spec:
             cpu: "2000m"
             memory: "4Gi"
         livenessProbe:
-          httpGet:
-            path: /health
-            port: 8080
+          grpc:
+            port: 50051
           initialDelaySeconds: 30
           periodSeconds: 10
         readinessProbe:
-          httpGet:
-            path: /ready
-            port: 8080
+          grpc:
+            port: 50051
           initialDelaySeconds: 10
           periodSeconds: 5
 ---
@@ -61,9 +59,9 @@ spec:
   selector:
     app: derivative-pricer
   ports:
-  - name: http
-    port: 8080
-    targetPort: 8080
+  - name: grpc
+    port: 50051
+    targetPort: 50051
   - name: metrics
     port: 9090
     targetPort: 9090
