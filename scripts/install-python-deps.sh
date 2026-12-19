@@ -17,3 +17,4 @@ print("\n".join(sorted(reqs)))
 PY
 python -m pip install -r /tmp/py-reqs.txt
 python -m pip install -e gen/python
+python -m pip install -e services/derivative-pricer  # builds the Rust extension via maturin (needs cargo)
