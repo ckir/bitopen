@@ -40,7 +40,6 @@ type ExchangeConfig struct {
 type BinanceConfig struct {
 	Enabled  bool     `mapstructure:"enabled"`
 	Symbols  []string `mapstructure:"symbols"`
-	Stream   string   `mapstructure:"stream"` // "trade" or "depth"
 	URL      string   `mapstructure:"url"`
 }
 

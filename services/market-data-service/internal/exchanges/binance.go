@@ -18,7 +18,6 @@ import (
 type BinanceClient struct {
 	url      string
 	symbols  []string
-	stream   string
 	logger   *zap.Logger
 	mu       sync.Mutex
 	conn     *websocket.Conn
@@ -38,16 +37,6 @@ type BinanceTradeEvent struct {
 	IsBuyerMaker bool `json:"m"`
 }
 
-type BinanceDepthEvent struct {
-	EventType string `json:"e"`
-	EventTime int64  `json:"E"`
-	Symbol    string `json:"s"`
-	FirstUpdateID int64 `json:"U"`
-	FinalUpdateID int64 `json:"u"`
-	Bids      [][]string `json:"b"`
-	Asks      [][]string `json:"a"`
-}
-
 func NewBinanceClient(baseURL string, symbols []string) *BinanceClient {
 	// Build stream URL for combined streams
 	streams := make([]string, len(symbols))
@@ -61,7 +50,6 @@ func NewBinanceClient(baseURL string, symbols []string) *BinanceClient {
 	return &BinanceClient{
 		url:           fullURL,
 		symbols:       symbols,
-		stream:        "trade",
 		logger:        zap.NewNop(),
 		done:          make(chan struct{}),
 		ticks:         make(chan models.MarketTick, 1000),
