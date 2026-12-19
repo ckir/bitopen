@@ -109,14 +109,14 @@ use pyo3::types::PyDict;
 #[pyfunction]
 #[pyo3(name = "greeks_digital_break_option", signature = (notional, expiry, break_prob_1y, risk_free_rate, n_paths = 20_000, bump_size = 0.001))]
 fn greeks_digital_break_option_py(
-    py: Python,
+    py: Python<'_>,
     notional: f64,
     expiry: f64,
     break_prob_1y: f64,
     risk_free_rate: f64,
     n_paths: usize,
     bump_size: f64,
-) -> PyResult<PyObject> {
+) -> PyResult<Bound<'_, PyDict>> {
     let params = DigitalOptionParams {
         notional,
         expiry,
@@ -134,21 +134,21 @@ fn greeks_digital_break_option_py(
     dict.set_item("theta", theta)?;
     dict.set_item("rho", rho)?;
     dict.set_item("vega", vega)?;
-    Ok(dict.into())
+    Ok(dict)
 }
 
 /// Python wrapper for catastrophe bond greeks - returns dict.
 #[pyfunction]
 #[pyo3(name = "greeks_cat_bond", signature = (principal, coupon, maturity, break_prob_1y, recovery_rate, risk_free_rate))]
 fn greeks_cat_bond_py(
-    py: Python,
+    py: Python<'_>,
     principal: f64,
     coupon: f64,
     maturity: f64,
     break_prob_1y: f64,
     recovery_rate: f64,
     risk_free_rate: f64,
-) -> PyResult<PyObject> {
+) -> PyResult<Bound<'_, PyDict>> {
     let params = CatBondParams {
         principal,
         coupon,
@@ -168,12 +168,12 @@ fn greeks_cat_bond_py(
     dict.set_item("break_beta", break_beta)?;
     dict.set_item("duration", duration)?;
     dict.set_item("convexity", convexity)?;
-    Ok(dict.into())
+    Ok(dict)
 }
 
 /// Python module definition.
 #[pymodule]
-fn derivative_pricer(_py: Python, m: &PyModule) -> PyResult<()> {
+fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(price_digital_break_option_py, m)?)?;
     m.add_function(wrap_pyfunction!(price_cat_bond_py, m)?)?;
     m.add_function(wrap_pyfunction!(price_variance_swap_py, m)?)?;

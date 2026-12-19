@@ -9,7 +9,7 @@ import numpy as np
 
 # Import the Rust extension module
 try:
-    from derivative_pricer.derivative_pricer import (
+    from derivative_pricer._native import (
         price_digital_break_option as _price_digital_break_option,
         price_cat_bond as _price_cat_bond,
         price_variance_swap as _price_variance_swap,
@@ -160,16 +160,9 @@ def greeks_digital_break_option(
     if _greeks_digital_break_option is None:
         raise RuntimeError("Rust extension not compiled. Run 'maturin develop' first.")
     
-    delta, theta, rho, vega = _greeks_digital_break_option(
+    return _greeks_digital_break_option(
         notional, expiry, break_prob_1y, risk_free_rate, n_paths, bump_size
     )
-    
-    return {
-        "delta": delta,
-        "theta": theta,
-        "rho": rho,
-        "vega": vega,
-    }
 
 
 def greeks_cat_bond(
@@ -189,16 +182,9 @@ def greeks_cat_bond(
     if _greeks_cat_bond is None:
         raise RuntimeError("Rust extension not compiled. Run 'maturin develop' first.")
     
-    dv01, break_beta, duration, convexity = _greeks_cat_bond(
+    return _greeks_cat_bond(
         principal, coupon, maturity, break_prob_1y, recovery_rate, risk_free_rate
     )
-    
-    return {
-        "dv01": dv01,
-        "break_beta": break_beta,
-        "duration": duration,
-        "convexity": convexity,
-    }
 
 
 # Convenience functions for batch pricing
@@ -229,17 +215,3 @@ def price_cat_bond_batch(
         price_cat_bond(principal, coupon, maturity, bp, recovery_rate, risk_free_rate)
         for bp in break_prob_1y
     ])
-
-
-# Export all public functions
-__all__ = [
-    "price_digital_break_option",
-    "price_cat_bond",
-    "price_variance_swap",
-    "greeks_digital_break_option",
-    "greeks_cat_bond",
-    "price_digital_break_option_batch",
-    "price_cat_bond_batch",
-    "BreakProbProcess",
-    "PyBreakProbProcess",
-]

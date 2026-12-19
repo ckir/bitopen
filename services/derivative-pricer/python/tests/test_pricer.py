@@ -129,3 +129,21 @@ def test_greeks_cat_bond():
     assert "break_beta" in greeks  # sensitivity to break prob
     assert "duration" in greeks    # modified duration
     assert all(isinstance(v, float) for v in greeks.values())
+
+
+def test_wrapper_returns_numeric_greeks():
+    """Test that greeks_cat_bond wrapper returns numeric float values (not dict keys)."""
+    from derivative_pricer import greeks_cat_bond
+
+    greeks = greeks_cat_bond(
+        principal=10_000_000,
+        coupon=0.08,
+        maturity=3.0,
+        break_prob_1y=0.10,
+        recovery_rate=0.0,
+        risk_free_rate=0.05,
+    )
+
+    assert isinstance(greeks, dict)
+    assert set(greeks.keys()) == {"dv01", "break_beta", "duration", "convexity"}
+    assert all(isinstance(v, float) for v in greeks.values())

@@ -2,7 +2,6 @@
 name = "derivative-pricer"
 version = "0.1.0"
 description = "Python wrapper for derivative pricer"
-readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26.0",
@@ -15,14 +14,15 @@ test = [
 ]
 
 [build-system]
-requires = ["setuptools>=68.0", "wheel", "maturin>=1.0"]
+requires = ["maturin>=1.0,<2.0"]
 build-backend = "maturin"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["python/tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 
 [tool.maturin]
-features = ["python"]
+python-source = "python"
+module-name = "derivative_pricer._native"
