@@ -16,6 +16,7 @@ import { GraphQLContext } from './context';
 import { AppDeps, createDeps, buildContext, closeDeps } from './deps';
 import { createAuthMiddleware } from './auth/jwt';
 import { createRateLimitMiddleware } from './auth/rate-limiter';
+import { createRestRouter } from './rest/router';
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
 
@@ -138,13 +139,62 @@ export async function createApp(deps: AppDeps): Promise<{
     })
   );
 
-  app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  app.get('/health', async (_req, res) => {
+    const checks: Record<string, { status: string; latency_ms?: number }> = {};
+
+    const redisStart = Date.now();
+    try {
+      const pingFn = (deps.redis as any)?.ping;
+      if (typeof pingFn === 'function') {
+        await Promise.race([
+          pingFn.call(deps.redis),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1000)),
+        ]);
+      }
+      checks.redis = { status: 'healthy', latency_ms: Date.now() - redisStart };
+    } catch {
+      checks.redis = { status: 'unhealthy', latency_ms: Date.now() - redisStart };
+    }
+
+    checks.kafka = {
+      status: deps.kafkaConsumer ? 'healthy' : 'unhealthy',
+    };
+
+    const allHealthy = Object.values(checks).every((c) => c.status === 'healthy');
+    const anyHealthy = Object.values(checks).some((c) => c.status === 'healthy');
+    const status = allHealthy ? 'healthy' : anyHealthy ? 'degraded' : 'unhealthy';
+
+    res.status(status === 'unhealthy' ? 503 : 200).json({
+      status,
+      timestamp: new Date().toISOString(),
+      version: process.env.npm_package_version || '0.1.0',
+      checks,
+    });
+  });
+
+  app.get('/metrics', (_req, res) => {
+    const mem = process.memoryUsage();
+    const uptime = process.uptime();
+    const lines = [
+      '# HELP process_uptime_seconds Process uptime in seconds',
+      '# TYPE process_uptime_seconds gauge',
+      `process_uptime_seconds ${uptime.toFixed(3)}`,
+      '# HELP process_resident_memory_bytes Resident memory size in bytes',
+      '# TYPE process_resident_memory_bytes gauge',
+      `process_resident_memory_bytes ${mem.rss}`,
+      '# HELP nodejs_heap_used_bytes Node.js heap used in bytes',
+      '# TYPE nodejs_heap_used_bytes gauge',
+      `nodejs_heap_used_bytes ${mem.heapUsed}`,
+    ];
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.send(lines.join('\n') + '\n');
   });
 
   app.get('/ready', (_req, res) => {
     res.json({ ready: true });
   });
+
+  app.use('/', createRestRouter(deps));
 
   return { app, httpServer, server, wsServer };
 }
