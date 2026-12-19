@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portfolio-optimizer
+  namespace: crypto-risk
+  labels:
+    app: portfolio-optimizer
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: portfolio-optimizer
+  template:
+    metadata:
+      labels:
+        app: portfolio-optimizer
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+      - name: portfolio-optimizer
+        image: crypto-risk/portfolio-optimizer:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        - containerPort: 9090
+          name: metrics
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: crypto-risk-secrets
+              key: database-url
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: crypto-risk-secrets
+              key: redis-url
+        - name: DEFAULT_CONFIDENCE_LEVEL
+          value: "0.95"
+        - name: DEFAULT_LOOKBACK_DAYS
+          value: "90"
+        - name: DEFAULT_MAX_WEIGHT
+          value: "0.5"
+        - name: DEFAULT_MAX_CRYPTO_BETA
+          value: "0.3"
+        - name: DEFAULT_MIN_EXPECTED_RETURN
+          value: "0.05"
+        - name: DEFAULT_MAX_HEDGE_COST_BPS
+          value: "200"
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "1Gi"
+          limits:
+            cpu: "2000m"
+            memory: "4Gi"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portfolio-optimizer
+  namespace: crypto-risk
+  labels:
+    app: portfolio-optimizer
+spec:
+  selector:
+    app: portfolio-optimizer
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+  - name: metrics
+    port: 9090
+    targetPort: 9090
+  type: ClusterIP
