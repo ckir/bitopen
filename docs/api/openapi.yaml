@@ -1,0 +1,1053 @@
+openapi: 3.0.3
+info:
+  title: Cryptographic Risk Platform API
+  version: 1.0.0
+  description: |
+    API for the Cryptographic Risk Investment Platform.
+    
+    Monitors ECDLP cryptanalytic progress, quantifies break risk for secp256k1/P-256,
+    and provides trading signals, hedging tools, derivative pricing, and research API
+    for institutional investors.
+    
+    ## Authentication
+    All endpoints require JWT authentication via `Authorization: Bearer <token>` header.
+    
+    ## Rate Limiting
+    - 100 requests/minute per IP (sliding window)
+    - 1000 requests/minute per authenticated user
+    
+    ## WebSocket Subscriptions
+    Real-time updates available at `wss://api.example.com/graphql`
+  contact:
+    name: Platform Team
+    email: platform@crypto-risk.example.com
+  license:
+    name: Proprietary
+    url: https://crypto-risk.example.com/license
+
+servers:
+  - url: https://api.crypto-risk.example.com
+    description: Production server
+  - url: http://localhost:8080
+    description: Local development server
+
+tags:
+  - name: Signals
+    description: ECDLP break probability signals
+  - name: Portfolio
+    description: Portfolio optimization and risk management
+  - name: Derivatives
+    description: Derivative pricing (digital options, catastrophe bonds, variance swaps)
+  - name: Backtests
+    description: Historical strategy backtesting
+  - name: Alerts
+    description: Alert rules and notifications
+  - name: Research
+    description: Research workspace and factor library
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  schemas:
+    # Signal Types
+    Signal:
+      type: object
+      required:
+        - signalId
+        - curve
+        - breakProb1y
+        - breakProb5y
+        - expectedConstant
+        - confidence
+        - evidenceIds
+        - modelVersion
+        - timestamp
+      properties:
+        signalId:
+          type: string
+          format: uuid
+          description: Unique signal identifier
+        curve:
+          type: string
+          enum: [secp256k1, P-256]
+          description: Elliptic curve
+        breakProb1y:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: 1-year break probability
+        breakProb5y:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: 5-year break probability
+        expectedConstant:
+          type: number
+          format: double
+          description: Expected algorithmic constant (c in L[1/2, c])
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Signal confidence score
+        evidenceIds:
+          type: array
+          items:
+            type: string
+          description: Source evidence identifiers
+        modelVersion:
+          type: string
+          description: Signal generation model version
+        timestamp:
+          type: string
+          format: date-time
+          description: Signal generation timestamp
+        credibility:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Credibility-weighted score
+        sourceCount:
+          type: integer
+          description: Number of independent sources
+
+    SignalHistoryEdge:
+      type: object
+      properties:
+        node:
+          $ref: '#/components/schemas/Signal'
+        cursor:
+          type: string
+
+    SignalHistoryPageInfo:
+      type: object
+      properties:
+        hasPreviousPage:
+          type: boolean
+        startCursor:
+          type: string
+
+    SignalHistoryConnection:
+      type: object
+      properties:
+        edges:
+          type: array
+          items:
+            $ref: '#/components/schemas/SignalHistoryEdge'
+        pageInfo:
+          $ref: '#/components/schemas/SignalHistoryPageInfo'
+
+    # Portfolio Types
+    AssetWeight:
+      type: object
+      required:
+        - asset
+        - weight
+      properties:
+        asset:
+          type: string
+        weight:
+          type: number
+          format: double
+
+    PortfolioOptimizationInput:
+      type: object
+      required:
+        - expectedReturns
+        - covariance
+        - cryptographicBetas
+        - maxCryptoBeta
+        - maxWeight
+      properties:
+        expectedReturns:
+          type: object
+          additionalProperties:
+            type: number
+          description: Expected returns per asset
+        covariance:
+          type: array
+          items:
+            type: array
+            items:
+              type: number
+          description: Covariance matrix
+        cryptographicBetas:
+          type: object
+          additionalProperties:
+            type: number
+          description: Cryptographic beta per asset
+        maxCryptoBeta:
+          type: number
+          format: double
+          description: Maximum portfolio cryptographic beta
+        maxWeight:
+          type: number
+          format: double
+          description: Maximum single asset weight
+        requestHedge:
+          type: boolean
+          default: false
+        hedgeBudget:
+          type: number
+          format: double
+          default: 0.05
+
+    PortfolioOptimizationResult:
+      type: object
+      properties:
+        weights:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssetWeight'
+        portfolioBeta:
+          type: number
+          format: double
+        expectedReturn:
+          type: number
+          format: double
+        cvar95:
+          type: number
+          format: double
+        sharpeRatio:
+          type: number
+          format: double
+        hedgeRecommendations:
+          type: array
+          items:
+            type: object
+            properties:
+              instrument:
+                type: string
+                enum: [put_spread, variance_swap, digital_option]
+              notional:
+                type: number
+              parameters:
+                type: object
+
+    # Derivative Types
+    DerivativeInput:
+      type: object
+      required:
+        - type
+        - notional
+        - expiry
+        - breakProb1y
+        - riskFreeRate
+      properties:
+        type:
+          type: string
+          enum: [DIGITAL_OPTION, CAT_BOND, VARIANCE_SWAP]
+        notional:
+          type: number
+          format: double
+          minimum: 1000
+        expiry:
+          type: number
+          format: double
+          minimum: 0.01
+          description: Time to expiry in years
+        breakProb1y:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        riskFreeRate:
+          type: number
+          format: double
+        # Digital Option specific
+        strike:
+          type: number
+          format: double
+        # Cat Bond specific
+        coupon:
+          type: number
+          format: double
+        maturity:
+          type: number
+          format: double
+        recoveryRate:
+          type: number
+          format: double
+        # Variance Swap specific
+        kappa:
+          type: number
+          format: double
+        theta:
+          type: number
+          format: double
+        sigma:
+          type: number
+          format: double
+
+    Greeks:
+      type: object
+      properties:
+        delta:
+          type: number
+        gamma:
+          type: number
+        theta:
+          type: number
+        vega:
+          type: number
+        rho:
+          type: number
+        dv01:
+          type: number
+        breakBeta:
+          type: number
+        duration:
+          type: number
+        convexity:
+          type: number
+
+    DerivativePriceResult:
+      type: object
+      properties:
+        price:
+          type: number
+          format: double
+        greeks:
+          $ref: '#/components/schemas/Greeks'
+        model:
+          type: string
+          enum: [monte_carlo, analytical, cir, ou, gbm]
+
+    # Backtest Types
+    BacktestInput:
+      type: object
+      required:
+        - strategyId
+        - startDate
+        - endDate
+        - initialCapital
+      properties:
+        strategyId:
+          type: string
+          enum: [EventDrivenMomentum, MigrationArbitrage, TailHedging]
+        startDate:
+          type: string
+          format: date-time
+        endDate:
+          type: string
+          format: date-time
+        initialCapital:
+          type: number
+          format: double
+          minimum: 10000
+        parameters:
+          type: object
+          additionalProperties: true
+
+    BacktestResults:
+      type: object
+      properties:
+        jobId:
+          type: string
+        strategyId:
+          type: string
+        sharpeRatio:
+          type: number
+          format: double
+        sortinoRatio:
+          type: number
+          format: double
+        maxDrawdown:
+          type: number
+          format: double
+        totalReturn:
+          type: number
+          format: double
+        annualizedReturn:
+          type: number
+          format: double
+        volatility:
+          type: number
+          format: double
+        calmarRatio:
+          type: number
+          format: double
+        trades:
+          type: integer
+        winRate:
+          type: number
+          format: double
+        profitFactor:
+          type: number
+          format: double
+        equityCurve:
+          type: array
+          items:
+            type: object
+            properties:
+              timestamp:
+                type: string
+                format: date-time
+              value:
+                type: number
+        monthlyReturns:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+              return:
+                type: number
+
+    # Alert Types
+    AlertRuleInput:
+      type: object
+      required:
+        - name
+        - condition
+        - severity
+        - channels
+        - cooldownMinutes
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        condition:
+          type: string
+          description: CEL expression (e.g., "breakProb1y > 0.2 AND confidence > 0.7")
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        channels:
+          type: array
+          items:
+            type: string
+            enum: [slack, email, pagerduty, telegram, webhook]
+        cooldownMinutes:
+          type: integer
+          minimum: 1
+          maximum: 10080
+
+    AlertRule:
+      type: object
+      properties:
+        ruleId:
+          type: string
+        name:
+          type: string
+        condition:
+          type: string
+        severity:
+          type: string
+        channels:
+          type: array
+          items:
+            type: string
+        cooldownMinutes:
+          type: integer
+        enabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Alert:
+      type: object
+      properties:
+        alertId:
+          type: string
+        ruleId:
+          type: string
+        severity:
+          type: string
+        message:
+          type: string
+        signalSnapshot:
+          $ref: '#/components/schemas/Signal'
+        timestamp:
+          type: string
+          format: date-time
+
+    # Research Types
+    FactorList:
+      type: object
+      properties:
+        cryptanalytic:
+          type: array
+          items:
+            type: string
+        market:
+          type: array
+          items:
+            type: string
+        risk:
+          type: array
+          items:
+            type: string
+
+    FactorValue:
+      type: object
+      properties:
+        name:
+          type: string
+        values:
+          type: array
+          items:
+            type: object
+            properties:
+              timestamp:
+                type: string
+                format: date-time
+              value:
+                type: number
+
+    ModelInfo:
+      type: object
+      properties:
+        modelId:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+        stage:
+          type: string
+          enum: [Staging, Production, Archived]
+        metrics:
+          type: object
+          additionalProperties:
+            type: number
+        params:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+
+    # Error Types
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+  responses:
+    UnauthorizedError:
+      description: Invalid or missing authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: "Invalid or expired JWT token"
+    ForbiddenError:
+      description: Insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: FORBIDDEN
+            message: "Insufficient role for this operation"
+    RateLimitError:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: RATE_LIMITED
+            message: "Rate limit exceeded. Try again in 60 seconds."
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: NOT_FOUND
+            message: "Signal not found for curve secp256k1"
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: VALIDATION_ERROR
+            message: "Invalid input: breakProb1y must be between 0 and 1"
+
+paths:
+  /graphql:
+    post:
+      tags:
+        - Signals
+        - Portfolio
+        - Derivatives
+        - Backtests
+        - Alerts
+      summary: GraphQL endpoint
+      description: |
+        Single GraphQL endpoint for all queries, mutations, and subscriptions.
+        See GraphQL schema for available operations.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - query
+              properties:
+                query:
+                  type: string
+                variables:
+                  type: object
+                operationName:
+                  type: string
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+
+  /health:
+    get:
+      tags:
+        - Signals
+      summary: Health check
+      description: Returns service health status
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [healthy, degraded, unhealthy]
+                  timestamp:
+                    type: string
+                    format: date-time
+                  version:
+                    type: string
+                  checks:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        status:
+                          type: string
+                        latency_ms:
+                          type: number
+
+  /metrics:
+    get:
+      tags:
+        - Signals
+      summary: Prometheus metrics
+      description: Returns Prometheus-formatted metrics
+      responses:
+        '200':
+          description: Prometheus metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /signals/latest:
+    get:
+      tags:
+        - Signals
+      summary: Get latest signal for a curve (REST fallback)
+      description: REST endpoint for latest signal (GraphQL preferred)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: curve
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [secp256k1, P-256]
+      responses:
+        '200':
+          description: Latest signal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Signal'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /signals/history:
+    get:
+      tags:
+        - Signals
+      summary: Get signal history (REST fallback)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: curve
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [secp256k1, P-256]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+            maximum: 1000
+        - name: before
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Signal history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Signal'
+
+  /portfolio/optimize:
+    post:
+      tags:
+        - Portfolio
+      summary: Optimize portfolio with cryptographic beta constraints
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortfolioOptimizationInput'
+      responses:
+        '200':
+          description: Optimized portfolio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioOptimizationResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /derivatives/price:
+    post:
+      tags:
+        - Derivatives
+      summary: Price a derivative instrument
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DerivativeInput'
+      responses:
+        '200':
+          description: Derivative price and Greeks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DerivativePriceResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /backtests/run:
+    post:
+      tags:
+        - Backtests
+      summary: Submit a backtest job
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BacktestInput'
+      responses:
+        '202':
+          description: Backtest job accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /backtests/results/{jobId}:
+    get:
+      tags:
+        - Backtests
+      summary: Get backtest results
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Backtest results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BacktestResults'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /alerts/rules:
+    post:
+      tags:
+        - Alerts
+      summary: Create alert rule
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRuleInput'
+      responses:
+        '201':
+          description: Alert rule created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRule'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+    get:
+      tags:
+        - Alerts
+      summary: List alert rules
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of alert rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AlertRule'
+
+  /alerts/rules/{ruleId}:
+    get:
+      tags:
+        - Alerts
+      summary: Get alert rule
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Alert rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRule'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+    delete:
+      tags:
+        - Alerts
+      summary: Delete alert rule
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Alert rule deleted
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /research/factors:
+    get:
+      tags:
+        - Research
+      summary: List available factors
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Available factors by category
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FactorList'
+
+  /research/factors/{category}/{name}:
+    get:
+      tags:
+        - Research
+      summary: Get factor time series
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: category
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [cryptanalytic, market, risk]
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: curve
+          in: query
+          schema:
+            type: string
+        - name: symbol
+          in: query
+          schema:
+            type: string
+        - name: start
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: end
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Factor time series
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FactorValue'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /research/models:
+    get:
+      tags:
+        - Research
+      summary: List registered models
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Registered models
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModelInfo'
+
+    post:
+      tags:
+        - Research
+      summary: Register a new model
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - modelData
+              properties:
+                name:
+                  type: string
+                modelData:
+                  type: string
+                  format: base64
+                experimentName:
+                  type: string
+      responses:
+        '201':
+          description: Model registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelInfo'
+
+security:
+  - BearerAuth: []
