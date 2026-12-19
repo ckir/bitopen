@@ -17,14 +17,6 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:9090']
 
-  - job_name: 'kafka'
-    static_configs:
-      - targets: ['kafka:29092']
-
-  - job_name: 'minio'
-    static_configs:
-      - targets: ['minio:9090']
-
   - job_name: 'tempo'
     static_configs:
       - targets: ['tempo:3200']
@@ -36,3 +28,14 @@ scrape_configs:
   - job_name: 'grafana'
     static_configs:
       - targets: ['grafana:3000']
+
+  - job_name: 'app-services'
+    static_configs:
+      - targets:
+          - 'alerting-service:9090'
+          - 'backtest-engine:9090'
+          - 'derivative-pricer:9090'
+          - 'ingestion-service:9090'
+          - 'market-data-service:9090'
+          - 'portfolio-optimizer:9090'
+          - 'signal-engine:9090'
