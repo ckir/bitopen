@@ -12,28 +12,174 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-kafka
+  name: default-deny-all
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: crypto-risk
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-istiod-egress
+  namespace: crypto-risk
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              app: istiod
+      ports:
+        - protocol: TCP
+          port: 15012
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-data-egress
+  namespace: crypto-risk
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: data
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 6379
+        - protocol: TCP
+          port: 9000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-kafka-egress
+  namespace: crypto-risk
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kafka
+      ports:
+        - protocol: TCP
+          port: 9093
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-external-https-egress
+  namespace: crypto-risk
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - ingestion-service
+          - market-data-service
+          - alerting-service
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 9443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingressgateway-to-api-gateway
   namespace: crypto-risk
 spec:
   podSelector:
     matchLabels:
-      strimzi.io/cluster: crypto-risk-kafka
+      app: api-gateway
   policyTypes:
     - Ingress
   ingress:
     - from:
         - namespaceSelector:
             matchLabels:
-              name: crypto-risk
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              istio: ingressgateway
       ports:
         - protocol: TCP
-          port: 9092
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+  namespace: crypto-risk
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-timescaledb
-  namespace: crypto-risk
+  namespace: data
 spec:
   podSelector:
     matchLabels:
@@ -44,7 +190,21 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              name: crypto-risk
+              kubernetes.io/metadata.name: crypto-risk
+          podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - api-gateway
+                  - ingestion-service
+                  - signal-engine
+                  - market-data-service
+                  - backtest-engine
+                  - portfolio-optimizer
+                  - derivative-pricer
+                  - alerting-service
+                  - research-api
       ports:
         - protocol: TCP
           port: 5432
@@ -53,18 +213,32 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-redis
-  namespace: crypto-risk
+  namespace: data
 spec:
   podSelector:
     matchLabels:
-      app: redis
+      app: redis-cluster
   policyTypes:
     - Ingress
   ingress:
     - from:
         - namespaceSelector:
             matchLabels:
-              name: crypto-risk
+              kubernetes.io/metadata.name: crypto-risk
+          podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - api-gateway
+                  - ingestion-service
+                  - signal-engine
+                  - market-data-service
+                  - backtest-engine
+                  - portfolio-optimizer
+                  - derivative-pricer
+                  - alerting-service
+                  - research-api
       ports:
         - protocol: TCP
           port: 6379
@@ -73,7 +247,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-minio
-  namespace: crypto-risk
+  namespace: data
 spec:
   podSelector:
     matchLabels:
@@ -84,7 +258,15 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              name: crypto-risk
+              kubernetes.io/metadata.name: crypto-risk
+          podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - backtest-engine
+                  - research-api
+                  - ingestion-service
       ports:
         - protocol: TCP
           port: 9000

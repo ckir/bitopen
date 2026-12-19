@@ -11,60 +11,33 @@ spec:
         number: 80
         name: http
         protocol: HTTP
+      hosts:
+        - "*"
       tls:
         httpsRedirect: true
     - port:
         number: 443
         name: https
         protocol: HTTPS
+      hosts:
+        - "*"
       tls:
-        mode: ISTIO_MUTUAL
+        mode: SIMPLE
+        credentialName: crypto-risk-tls
     - port:
         number: 8080
         name: grpc
         protocol: HTTP
-      tls:
-        mode: ISTIO_MUTUAL
+      hosts:
+        - "*"
     - port:
         number: 15443
         name: tls-grafana
         protocol: TLS
+      hosts:
+        - "*"
       tls:
         mode: PASSTHROUGH
----
-apiVersion: networking.istio.io/v1beta1
-kind: Gateway
-metadata:
-  name: monitoring-gateway
-  namespace: monitoring
-spec:
-  selector:
-    istio: ingressgateway
-  servers:
-    - port:
-        number: 3000
-        name: http-grafana
-        protocol: HTTP
-      hosts:
-        - "grafana.crypto-risk.local"
-    - port:
-        number: 9090
-        name: http-prometheus
-        protocol: HTTP
-      hosts:
-        - "prometheus.crypto-risk.local"
-    - port:
-        number: 3200
-        name: http-tempo
-        protocol: HTTP
-      hosts:
-        - "tempo.crypto-risk.local"
-    - port:
-        number: 3100
-        name: http-loki
-        protocol: HTTP
-      hosts:
-        - "loki.crypto-risk.local"
 ---
 apiVersion: networking.istio.io/v1beta1
 kind: DestinationRule
@@ -106,6 +79,6 @@ spec:
     - from:
         - source:
             principals: ["cluster.local/ns/crypto-risk/sa/*"]
-    - to:
+      to:
         - operation:
             ports: ["8080", "9090"]

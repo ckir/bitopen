@@ -4,149 +4,56 @@ metadata:
   name: prometheus-config
   namespace: monitoring
 data:
-  prometheus.yml: |
-    global:
-      scrape_interval: 15s
-      evaluation_interval: 15s
-      external_labels:
-        cluster: 'crypto-risk'
-        environment: 'production'
-    
-    alerting:
-      alertmanagers:
-        - static_configs:
-            - targets: ['alertmanager.monitoring.svc.cluster.local:9093']
-    
-    rule_files:
-      - '/etc/prometheus/rules/*.yml'
-    
-    scrape_configs:
-      - job_name: 'prometheus'
-        static_configs:
-          - targets: ['localhost:9090']
-      
-      - job_name: 'kubernetes-apiservers'
-        kubernetes_sd_configs:
-          - role: endpoints
-        scheme: https
-        tls_config:
-          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-        relabel_configs:
-          - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
-            action: keep
-            regex: default;kubernetes;https
-      
-      - job_name: 'kubernetes-nodes'
-        kubernetes_sd_configs:
-          - role: node
-        scheme: https
-        tls_config:
-          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-        relabel_configs:
-          - action: labelmap
-            regex: __meta_kubernetes_node_label_(.+)
-      
-      - job_name: 'kubernetes-pods'
-        kubernetes_sd_configs:
-          - role: pod
-        relabel_configs:
-          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
-            action: keep
-            regex: true
-          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
-            action: replace
-            target_label: __metrics_path__
-            regex: (.+)
-          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
-            action: replace
-            regex: ([^:]+)(?::\d+)?;(\d+)
-            replacement: $1:$2
-            target_label: __address__
-          - action: labelmap
-            regex: __meta_kubernetes_pod_label_(.+)
-          - source_labels: [__meta_kubernetes_namespace]
-            action: replace
-            target_label: kubernetes_namespace
-          - source_labels: [__meta_kubernetes_pod_name]
-            action: replace
-            target_label: kubernetes_pod_name
-      
-      - job_name: 'kubernetes-cadvisor'
-        kubernetes_sd_configs:
-          - role: node
-        scheme: https
-        tls_config:
-          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-        relabel_configs:
-          - action: labelmap
-            regex: __meta_kubernetes_node_label_(.+)
-          - target_label: __address__
-            replacement: kubernetes.default.svc:443
-          - source_labels: [__meta_kubernetes_node_name]
-            regex: (.+)
-            target_label: __metrics_path__
-            replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
-      
-      - job_name: 'kafka'
-        kubernetes_sd_configs:
-          - role: pod
-            namespaces:
-              names:
-                - kafka
-        relabel_configs:
-          - source_labels: [__meta_kubernetes_pod_label_strimzi_io_name]
-            action: keep
-            regex: kafka
-          - source_labels: [__meta_kubernetes_pod_name]
-            action: replace
-            target_label: pod
-      
-      - job_name: 'timescaledb'
-        kubernetes_sd_configs:
-          - role: pod
-            namespaces:
-              names:
-                - data
-        relabel_configs:
-          - source_labels: [__meta_kubernetes_pod_label_app]
-            action: keep
-            regex: timescaledb
-      
-      - job_name: 'redis'
-        kubernetes_sd_configs:
-          - role: pod
-            namespaces:
-              names:
-                - data
-        relabel_configs:
-          - source_labels: [__meta_kubernetes_pod_label_app]
-            action: keep
-            regex: redis-cluster
-      
-      - job_name: 'minio'
-        kubernetes_sd_configs:
-          - role: pod
-            namespaces:
-              names:
-                - data
-        relabel_configs:
-          - source_labels: [__meta_kubernetes_pod_label_app]
-            action: keep
-            regex: minio
-      
-      - job_name: 'istio-mesh'
-        kubernetes_sd_configs:
-          - role: endpoints
-            namespaces:
-              names:
-                - istio-system
-        relabel_configs:
-          - source_labels: [__meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
-            action: keep
-            regex: istio-telemetry;prometheus
+  prometheus.yml: "global:\n  scrape_interval: 15s\n  evaluation_interval: 15s\n \
+    \ external_labels:\n    cluster: 'crypto-risk'\n    environment: 'production'\n\
+    \nalerting:\n  alertmanagers:\n    - static_configs:\n        - targets: ['alertmanager.monitoring.svc.cluster.local:9093']\n\
+    \nrule_files:\n  - '/etc/prometheus/rules/*.yml'\n\nscrape_configs:\n  - job_name:\
+    \ 'prometheus'\n    static_configs:\n      - targets: ['localhost:9090']\n  \n\
+    \  - job_name: 'kubernetes-apiservers'\n    kubernetes_sd_configs:\n      - role:\
+    \ endpoints\n    scheme: https\n    tls_config:\n      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt\n\
+    \    bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token\n\
+    \    relabel_configs:\n      - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name,\
+    \ __meta_kubernetes_endpoint_port_name]\n        action: keep\n        regex:\
+    \ default;kubernetes;https\n  \n  - job_name: 'kubernetes-nodes'\n    kubernetes_sd_configs:\n\
+    \      - role: node\n    scheme: https\n    tls_config:\n      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt\n\
+    \    bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token\n\
+    \    relabel_configs:\n      - action: labelmap\n        regex: __meta_kubernetes_node_label_(.+)\n\
+    \  \n  - job_name: 'kubernetes-pods'\n    kubernetes_sd_configs:\n      - role:\
+    \ pod\n    relabel_configs:\n      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]\n\
+    \        action: keep\n        regex: true\n      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]\n\
+    \        action: replace\n        target_label: __metrics_path__\n        regex:\
+    \ (.+)\n      - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]\n\
+    \        action: replace\n        regex: ([^:]+)(?::\\d+)?;(\\d+)\n        replacement:\
+    \ $1:$2\n        target_label: __address__\n      - action: labelmap\n       \
+    \ regex: __meta_kubernetes_pod_label_(.+)\n      - source_labels: [__meta_kubernetes_namespace]\n\
+    \        action: replace\n        target_label: kubernetes_namespace\n      -\
+    \ source_labels: [__meta_kubernetes_pod_name]\n        action: replace\n     \
+    \   target_label: kubernetes_pod_name\n  \n  - job_name: 'kubernetes-cadvisor'\n\
+    \    kubernetes_sd_configs:\n      - role: node\n    scheme: https\n    tls_config:\n\
+    \      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt\n    bearer_token_file:\
+    \ /var/run/secrets/kubernetes.io/serviceaccount/token\n    relabel_configs:\n\
+    \      - action: labelmap\n        regex: __meta_kubernetes_node_label_(.+)\n\
+    \      - target_label: __address__\n        replacement: kubernetes.default.svc:443\n\
+    \      - source_labels: [__meta_kubernetes_node_name]\n        regex: (.+)\n \
+    \       target_label: __metrics_path__\n        replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor\n\
+    \  \n  - job_name: 'kafka'\n    kubernetes_sd_configs:\n      - role: pod\n  \
+    \      namespaces:\n          names:\n            - kafka\n    relabel_configs:\n\
+    \      - source_labels: [__meta_kubernetes_pod_label_strimzi_io_name]\n      \
+    \  action: keep\n        regex: kafka\n      - source_labels: [__meta_kubernetes_pod_name]\n\
+    \        action: replace\n        target_label: pod\n  \n  - job_name: 'timescaledb'\n\
+    \    kubernetes_sd_configs:\n      - role: pod\n        namespaces:\n        \
+    \  names:\n            - data\n    relabel_configs:\n      - source_labels: [__meta_kubernetes_pod_label_app]\n\
+    \        action: keep\n        regex: timescaledb\n  \n  - job_name: 'redis'\n\
+    \    kubernetes_sd_configs:\n      - role: pod\n        namespaces:\n        \
+    \  names:\n            - data\n    relabel_configs:\n      - source_labels: [__meta_kubernetes_pod_label_app]\n\
+    \        action: keep\n        regex: redis-cluster\n  \n  - job_name: 'minio'\n\
+    \    kubernetes_sd_configs:\n      - role: pod\n        namespaces:\n        \
+    \  names:\n            - data\n    relabel_configs:\n      - source_labels: [__meta_kubernetes_pod_label_app]\n\
+    \        action: keep\n        regex: minio\n  \n  - job_name: 'istio-mesh'\n\
+    \    kubernetes_sd_configs:\n      - role: endpoints\n        namespaces:\n  \
+    \        names:\n            - istio-system\n    relabel_configs:\n      - source_labels:\
+    \ [__meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]\n   \
+    \     action: keep\n        regex: istio-telemetry;prometheus\n"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -154,121 +61,58 @@ metadata:
   name: prometheus-rules
   namespace: monitoring
 data:
-  crypto-risk-alerts.yml: |
-    groups:
-      - name: crypto-risk-infrastructure
-        interval: 30s
-        rules:
-          - alert: KafkaBrokerDown
-            expr: up{job="kafka"} == 0
-            for: 1m
-            labels:
-              severity: critical
-            annotations:
-              summary: "Kafka broker down"
-              description: "Kafka broker {{ $labels.pod }} has been down for more than 1 minute"
-          
-          - alert: TimescaleDBDown
-            expr: up{job="timescaledb"} == 0
-            for: 1m
-            labels:
-              severity: critical
-            annotations:
-              summary: "TimescaleDB down"
-              description: "TimescaleDB has been down for more than 1 minute"
-          
-          - alert: RedisDown
-            expr: up{job="redis"} == 0
-            for: 1m
-            labels:
-              severity: critical
-            annotations:
-              summary: "Redis cluster down"
-              description: "Redis cluster has been down for more than 1 minute"
-          
-          - alert: MinIODown
-            expr: up{job="minio"} == 0
-            for: 1m
-            labels:
-              severity: critical
-            annotations:
-              summary: "MinIO down"
-              description: "MinIO has been down for more than 1 minute"
-          
-          - alert: HighMemoryUsage
-            expr: (container_memory_usage_bytes / container_spec_memory_limit_bytes) > 0.9
-            for: 5m
-            labels:
-              severity: warning
-            annotations:
-              summary: "High memory usage"
-              description: "Container {{ $labels.container }} in pod {{ $labels.pod }} is using >90% memory"
-          
-          - alert: HighCPUUsage
-            expr: (rate(container_cpu_usage_seconds_total[5m]) / container_spec_cpu_quota / container_spec_cpu_period) > 0.9
-            for: 5m
-            labels:
-              severity: warning
-            annotations:
-              summary: "High CPU usage"
-              description: "Container {{ $labels.container }} in pod {{ $labels.pod }} is using >90% CPU"
-          
-          - alert: DiskSpaceLow
-            expr: (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes) < 0.1
-            for: 5m
-            labels:
-              severity: warning
-            annotations:
-              summary: "Low disk space"
-              description: "Persistent volume {{ $labels.persistentvolumeclaim }} has less than 10% space remaining"
-      
-      - name: crypto-risk-application
-        interval: 60s
-        rules:
-          - alert: IngestionLagHigh
-            expr: kafka_consumergroup_lag{topic="cryptanalytic.events.v1"} > 1000
-            for: 5m
-            labels:
-              severity: warning
-            annotations:
-              summary: "High ingestion lag"
-              description: "Consumer group {{ $labels.consumergroup }} has lag of {{ $value }} on cryptanalytic.events.v1"
-          
-          - alert: SignalGenerationStalled
-            expr: rate(signals_generated_total[5m]) == 0
-            for: 10m
-            labels:
-              severity: warning
-            annotations:
-              summary: "Signal generation stalled"
-              description: "No signals generated in the last 10 minutes"
-          
-          - alert: BacktestQueueBacklog
-            expr: kafka_consumergroup_lag{topic="backtest.jobs.v1"} > 100
-            for: 5m
-            labels:
-              severity: warning
-            annotations:
-              summary: "Backtest queue backlog"
-              description: "Backtest job queue has {{ $value }} pending jobs"
-          
-          - alert: APIHighLatency
-            expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="api-gateway"}[5m])) > 1
-            for: 5m
-            labels:
-              severity: warning
-            annotations:
-              summary: "High API latency"
-              description: "P95 latency for API gateway is {{ $value }}s"
-          
-          - alert: APIHighErrorRate
-            expr: rate(http_requests_total{job="api-gateway",code=~"5.."}[5m]) / rate(http_requests_total{job="api-gateway"}[5m]) > 0.05
-            for: 2m
-            labels:
-              severity: critical
-            annotations:
-              summary: "High API error rate"
-              description: "API gateway 5xx error rate is >5%"
+  crypto-risk-alerts.yml: "groups:\n  - name: crypto-risk-infrastructure\n    interval:\
+    \ 30s\n    rules:\n      - alert: KafkaBrokerDown\n        expr: up{job=\"kafka\"\
+    } == 0\n        for: 1m\n        labels:\n          severity: critical\n     \
+    \   annotations:\n          summary: \"Kafka broker down\"\n          description:\
+    \ \"Kafka broker {{ $labels.pod }} has been down for more than 1 minute\"\n  \
+    \    \n      - alert: TimescaleDBDown\n        expr: up{job=\"timescaledb\"} ==\
+    \ 0\n        for: 1m\n        labels:\n          severity: critical\n        annotations:\n\
+    \          summary: \"TimescaleDB down\"\n          description: \"TimescaleDB\
+    \ has been down for more than 1 minute\"\n      \n      - alert: RedisDown\n \
+    \       expr: up{job=\"redis\"} == 0\n        for: 1m\n        labels:\n     \
+    \     severity: critical\n        annotations:\n          summary: \"Redis cluster\
+    \ down\"\n          description: \"Redis cluster has been down for more than 1\
+    \ minute\"\n      \n      - alert: MinIODown\n        expr: up{job=\"minio\"}\
+    \ == 0\n        for: 1m\n        labels:\n          severity: critical\n     \
+    \   annotations:\n          summary: \"MinIO down\"\n          description: \"\
+    MinIO has been down for more than 1 minute\"\n      \n      - alert: HighMemoryUsage\n\
+    \        expr: (container_memory_usage_bytes / container_spec_memory_limit_bytes)\
+    \ > 0.9\n        for: 5m\n        labels:\n          severity: warning\n     \
+    \   annotations:\n          summary: \"High memory usage\"\n          description:\
+    \ \"Container {{ $labels.container }} in pod {{ $labels.pod }} is using >90% memory\"\
+    \n      \n      - alert: HighCPUUsage\n        expr: (rate(container_cpu_usage_seconds_total[5m])\
+    \ / container_spec_cpu_quota / container_spec_cpu_period) > 0.9\n        for:\
+    \ 5m\n        labels:\n          severity: warning\n        annotations:\n   \
+    \       summary: \"High CPU usage\"\n          description: \"Container {{ $labels.container\
+    \ }} in pod {{ $labels.pod }} is using >90% CPU\"\n      \n      - alert: DiskSpaceLow\n\
+    \        expr: (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes)\
+    \ < 0.1\n        for: 5m\n        labels:\n          severity: warning\n     \
+    \   annotations:\n          summary: \"Low disk space\"\n          description:\
+    \ \"Persistent volume {{ $labels.persistentvolumeclaim }} has less than 10% space\
+    \ remaining\"\n  \n  - name: crypto-risk-application\n    interval: 60s\n    rules:\n\
+    \      - alert: IngestionLagHigh\n        expr: kafka_consumergroup_lag{topic=\"\
+    cryptanalytic.events.v1\"} > 1000\n        for: 5m\n        labels:\n        \
+    \  severity: warning\n        annotations:\n          summary: \"High ingestion\
+    \ lag\"\n          description: \"Consumer group {{ $labels.consumergroup }} has\
+    \ lag of {{ $value }} on cryptanalytic.events.v1\"\n      \n      - alert: SignalGenerationStalled\n\
+    \        expr: rate(signals_generated_total[5m]) == 0\n        for: 10m\n    \
+    \    labels:\n          severity: warning\n        annotations:\n          summary:\
+    \ \"Signal generation stalled\"\n          description: \"No signals generated\
+    \ in the last 10 minutes\"\n      \n      - alert: BacktestQueueBacklog\n    \
+    \    expr: kafka_consumergroup_lag{topic=\"backtest.jobs.v1\"} > 100\n       \
+    \ for: 5m\n        labels:\n          severity: warning\n        annotations:\n\
+    \          summary: \"Backtest queue backlog\"\n          description: \"Backtest\
+    \ job queue has {{ $value }} pending jobs\"\n      \n      - alert: APIHighLatency\n\
+    \        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job=\"\
+    api-gateway\"}[5m])) > 1\n        for: 5m\n        labels:\n          severity:\
+    \ warning\n        annotations:\n          summary: \"High API latency\"\n   \
+    \       description: \"P95 latency for API gateway is {{ $value }}s\"\n      \n\
+    \      - alert: APIHighErrorRate\n        expr: rate(http_requests_total{job=\"\
+    api-gateway\",code=~\"5..\"}[5m]) / rate(http_requests_total{job=\"api-gateway\"\
+    }[5m]) > 0.05\n        for: 2m\n        labels:\n          severity: critical\n\
+    \        annotations:\n          summary: \"High API error rate\"\n          description:\
+    \ \"API gateway 5xx error rate is >5%\"\n"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -287,61 +131,70 @@ spec:
       labels:
         app: prometheus
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9090"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9090'
     spec:
       serviceAccountName: prometheus
       containers:
-        - name: prometheus
-          image: prom/prometheus:v2.48.0
-          imagePullPolicy: IfNotPresent
-          args:
-            - '--config.file=/etc/prometheus/prometheus.yml'
-            - '--storage.tsdb.path=/prometheus'
-            - '--storage.tsdb.retention.time=30d'
-            - '--storage.tsdb.retention.size=50GB'
-            - '--web.enable-lifecycle'
-            - '--web.enable-admin-api'
-            - '--web.route-prefix=/'
-          ports:
-            - containerPort: 9090
-              name: http
-          volumeMounts:
-            - name: config
-              mountPath: /etc/prometheus
-            - name: rules
-              mountPath: /etc/prometheus/rules
-            - name: data
-              mountPath: /prometheus
-          resources:
-            requests:
-              memory: "2Gi"
-              cpu: "1"
-            limits:
-              memory: "4Gi"
-              cpu: "2"
-          readinessProbe:
-            httpGet:
-              path: /-/ready
-              port: 9090
-            initialDelaySeconds: 10
-            periodSeconds: 5
-          livenessProbe:
-            httpGet:
-              path: /-/healthy
-              port: 9090
-            initialDelaySeconds: 30
-            periodSeconds: 10
-      volumes:
+      - name: prometheus
+        image: prom/prometheus:v2.48.0
+        imagePullPolicy: IfNotPresent
+        args:
+        - --config.file=/etc/prometheus/prometheus.yml
+        - --storage.tsdb.path=/prometheus
+        - --storage.tsdb.retention.time=30d
+        - --storage.tsdb.retention.size=50GB
+        - --web.route-prefix=/
+        ports:
+        - containerPort: 9090
+          name: http
+        volumeMounts:
         - name: config
-          configMap:
-            name: prometheus-config
+          mountPath: /etc/prometheus
         - name: rules
-          configMap:
-            name: prometheus-rules
+          mountPath: /etc/prometheus/rules
         - name: data
-          persistentVolumeClaim:
-            claimName: prometheus-data
+          mountPath: /prometheus
+        resources:
+          requests:
+            memory: 2Gi
+            cpu: '1'
+          limits:
+            memory: 4Gi
+            cpu: '2'
+        readinessProbe:
+          httpGet:
+            path: /-/ready
+            port: 9090
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /-/healthy
+            port: 9090
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: config
+        configMap:
+          name: prometheus-config
+      - name: rules
+        configMap:
+          name: prometheus-rules
+      - name: data
+        persistentVolumeClaim:
+          claimName: prometheus-data
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -349,7 +202,8 @@ metadata:
   name: prometheus-data
   namespace: monitoring
 spec:
-  accessModes: ["ReadWriteOnce"]
+  accessModes:
+  - ReadWriteOnce
   resources:
     requests:
       storage: 50Gi
@@ -364,10 +218,10 @@ metadata:
 spec:
   type: ClusterIP
   ports:
-    - port: 9090
-      targetPort: 9090
-      protocol: TCP
-      name: http
+  - port: 9090
+    targetPort: 9090
+    protocol: TCP
+    name: http
   selector:
     app: prometheus
 ---
@@ -382,17 +236,36 @@ kind: ClusterRole
 metadata:
   name: prometheus
 rules:
-  - apiGroups: [""]
-    resources: ["nodes", "nodes/metrics", "services", "endpoints", "pods"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["get"]
-  - apiGroups: ["networking.k8s.io"]
-    resources: ["ingresses"]
-    verbs: ["get", "list", "watch"]
-  - nonResourceURLs: ["/metrics"]
-    verbs: ["get"]
+- apiGroups:
+  - ''
+  resources:
+  - nodes
+  - nodes/metrics
+  - services
+  - endpoints
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  verbs:
+  - get
+  - list
+  - watch
+- nonResourceURLs:
+  - /metrics
+  verbs:
+  - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -403,6 +276,6 @@ roleRef:
   kind: ClusterRole
   name: prometheus
 subjects:
-  - kind: ServiceAccount
-    name: prometheus
-    namespace: monitoring
+- kind: ServiceAccount
+  name: prometheus
+  namespace: monitoring

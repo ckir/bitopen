@@ -4,32 +4,39 @@ metadata:
   name: redis-config
   namespace: data
 data:
-  redis.conf: |
-    bind 0.0.0.0
+  redis.conf: 'bind 0.0.0.0
+
     port 6379
+
     cluster-enabled yes
+
     cluster-config-file nodes.conf
+
     cluster-node-timeout 5000
+
     appendonly yes
+
     appendfsync everysec
+
     save 900 1
+
     save 300 10
+
     save 60 10000
+
     maxmemory 2gb
+
     maxmemory-policy allkeys-lru
+
     tcp-backlog 511
+
     timeout 0
+
     tcp-keepalive 300
+
     databases 16
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: redis-credentials
-  namespace: data
-type: Opaque
-stringData:
-  REDIS_PASSWORD: "changeme-in-production"
+
+    '
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -49,91 +56,113 @@ spec:
       labels:
         app: redis-cluster
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9121"
-        prometheus.io/path: "/metrics"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9121'
+        prometheus.io/path: /metrics
     spec:
       containers:
-        - name: redis
-          image: redis:7.2-alpine
-          imagePullPolicy: IfNotPresent
-          command:
-            - redis-server
-            - /etc/redis/redis.conf
-            - --requirepass
-            - $(REDIS_PASSWORD)
-            - --masterauth
-            - $(REDIS_PASSWORD)
-          ports:
-            - containerPort: 6379
-              name: client
-            - containerPort: 16379
-              name: gossip
-          env:
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: redis-credentials
-                  key: REDIS_PASSWORD
-            - name: REDISCLI_AUTH
-              valueFrom:
-                secretKeyRef:
-                  name: redis-credentials
-                  key: REDIS_PASSWORD
-          volumeMounts:
-            - name: redis-config
-              mountPath: /etc/redis
-            - name: redis-data
-              mountPath: /data
-          resources:
-            requests:
-              memory: "1Gi"
-              cpu: "500m"
-            limits:
-              memory: "2Gi"
-              cpu: "1"
-          readinessProbe:
-            exec:
-              command: ["redis-cli", "ping"]
-            initialDelaySeconds: 10
-            periodSeconds: 5
-          livenessProbe:
-            exec:
-              command: ["redis-cli", "ping"]
-            initialDelaySeconds: 30
-            periodSeconds: 10
-        - name: redis-exporter
-          image: oliver006/redis_exporter:v1.58.0
-          ports:
-            - containerPort: 9121
-          env:
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: redis-credentials
-                  key: REDIS_PASSWORD
-            - name: REDIS_ADDR
-              value: "redis://:$(REDIS_PASSWORD)@localhost:6379"
-          resources:
-            requests:
-              memory: "50Mi"
-              cpu: "50m"
-            limits:
-              memory: "100Mi"
-              cpu: "100m"
-      volumes:
+      - name: redis
+        image: redis:7.2-alpine
+        imagePullPolicy: IfNotPresent
+        command:
+        - redis-server
+        - /etc/redis/redis.conf
+        - --requirepass
+        - $(REDIS_PASSWORD)
+        - --masterauth
+        - $(REDIS_PASSWORD)
+        ports:
+        - containerPort: 6379
+          name: client
+        - containerPort: 16379
+          name: gossip
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-credentials
+              key: REDIS_PASSWORD
+        - name: REDISCLI_AUTH
+          valueFrom:
+            secretKeyRef:
+              name: redis-credentials
+              key: REDIS_PASSWORD
+        volumeMounts:
         - name: redis-config
-          configMap:
-            name: redis-config
-  volumeClaimTemplates:
-    - metadata:
-        name: redis-data
-      spec:
-        accessModes: ["ReadWriteOnce"]
-        storageClassName: fast-storage
+          mountPath: /etc/redis
+        - name: redis-data
+          mountPath: /data
         resources:
           requests:
-            storage: 10Gi
+            memory: 1Gi
+            cpu: 500m
+          limits:
+            memory: 2Gi
+            cpu: '1'
+        readinessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        livenessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      - name: redis-exporter
+        image: oliver006/redis_exporter:v1.58.0
+        ports:
+        - containerPort: 9121
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-credentials
+              key: REDIS_PASSWORD
+        - name: REDIS_ADDR
+          value: redis://:$(REDIS_PASSWORD)@localhost:6379
+        resources:
+          requests:
+            memory: 50Mi
+            cpu: 50m
+          limits:
+            memory: 100Mi
+            cpu: 100m
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: redis-config
+        configMap:
+          name: redis-config
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+  volumeClaimTemplates:
+  - metadata:
+      name: redis-data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      storageClassName: fast-storage
+      resources:
+        requests:
+          storage: 10Gi
 ---
 apiVersion: v1
 kind: Service
@@ -145,10 +174,10 @@ metadata:
 spec:
   type: ClusterIP
   ports:
-    - port: 6379
-      targetPort: 6379
-      protocol: TCP
-      name: client
+  - port: 6379
+    targetPort: 6379
+    protocol: TCP
+    name: client
   selector:
     app: redis-cluster
 ---
@@ -163,14 +192,14 @@ spec:
   type: ClusterIP
   clusterIP: None
   ports:
-    - port: 6379
-      targetPort: 6379
-      protocol: TCP
-      name: client
-    - port: 16379
-      targetPort: 16379
-      protocol: TCP
-      name: gossip
+  - port: 6379
+    targetPort: 6379
+    protocol: TCP
+    name: client
+  - port: 16379
+    targetPort: 16379
+    protocol: TCP
+    name: gossip
   selector:
     app: redis-cluster
 ---
@@ -184,35 +213,30 @@ spec:
     spec:
       restartPolicy: OnFailure
       containers:
-        - name: cluster-init
-          image: redis:7.2-alpine
-          command:
-            - /bin/sh
-            - -c
-            - |
-              sleep 10
-              REDIS_PASSWORD=$(cat /etc/redis-secret/REDIS_PASSWORD)
-              NODES=""
-              for i in 0 1 2 3 4 5; do
-                NODES="$NODES redis-cluster-$i.redis-cluster-headless.data.svc.cluster.local:6379"
-              done
-              echo "Creating cluster with nodes: $NODES"
-              redis-cli -a "$REDIS_PASSWORD" --cluster create $NODES --cluster-replicas 1 --cluster-yes
-          env:
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: redis-credentials
-                  key: REDIS_PASSWORD
-            - name: REDISCLI_AUTH
-              valueFrom:
-                secretKeyRef:
-                  name: redis-credentials
-                  key: REDIS_PASSWORD
-          volumeMounts:
-            - name: redis-secret
-              mountPath: /etc/redis-secret
-      volumes:
+      - name: cluster-init
+        image: redis:7.2-alpine
+        command:
+        - /bin/sh
+        - -c
+        - "sleep 10\nREDIS_PASSWORD=$(cat /etc/redis-secret/REDIS_PASSWORD)\nNODES=\"\
+          \"\nfor i in 0 1 2 3 4 5; do\n  NODES=\"$NODES redis-cluster-$i.redis-cluster-headless.data.svc.cluster.local:6379\"\
+          \ndone\necho \"Creating cluster with nodes: $NODES\"\nredis-cli -a \"$REDIS_PASSWORD\"\
+          \ --cluster create $NODES --cluster-replicas 1 --cluster-yes\n"
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-credentials
+              key: REDIS_PASSWORD
+        - name: REDISCLI_AUTH
+          valueFrom:
+            secretKeyRef:
+              name: redis-credentials
+              key: REDIS_PASSWORD
+        volumeMounts:
         - name: redis-secret
-          secret:
-            secretName: redis-credentials
+          mountPath: /etc/redis-secret
+      volumes:
+      - name: redis-secret
+        secret:
+          secretName: redis-credentials

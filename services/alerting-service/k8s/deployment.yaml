@@ -19,133 +19,141 @@ spec:
         component: platform
         version: v1
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9090"
-        prometheus.io/path: "/metrics"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9090'
+        prometheus.io/path: /metrics
     spec:
       serviceAccountName: alerting-service
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-        - name: alerting-service
-          image: crypto-risk/alerting-service:latest
-          imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 9090
-              name: metrics
-          env:
-            - name: KAFKA_BROKERS
-              value: "crypto-risk-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093"
-            - name: KAFKA_TOPIC
-              value: "signals.v1"
-            - name: KAFKA_GROUP_ID
-              value: "alerting-service"
-            - name: LOG_LEVEL
-              value: "INFO"
-            - name: LOG_FORMAT
-              value: "json"
-            - name: METRICS_PORT
-              value: "9090"
-            - name: METRICS_PATH
-              value: "/metrics"
-            # Notifier configs (use secrets in production)
-            - name: SLACK_WEBHOOK_URL
-              valueFrom:
-                secretKeyRef:
-                  name: alerting-secrets
-                  key: slack-webhook-url
-                  optional: true
-            - name: SLACK_CHANNEL
-              value: "#alerts"
-            - name: SLACK_ENABLED
-              value: "false"
-            - name: EMAIL_SMTP_HOST
-              valueFrom:
-                secretKeyRef:
-                  name: alerting-secrets
-                  key: email-smtp-host
-                  optional: true
-            - name: EMAIL_SMTP_PORT
-              value: "587"
-            - name: EMAIL_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: alerting-secrets
-                  key: email-username
-                  optional: true
-            - name: EMAIL_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: alerting-secrets
-                  key: email-password
-                  optional: true
-            - name: EMAIL_FROM
-              value: "alerting@crypto-risk.local"
-            - name: EMAIL_ENABLED
-              value: "false"
-            - name: PAGERDUTY_INTEGRATION_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: alerting-secrets
-                  key: pagerduty-key
-                  optional: true
-            - name: PAGERDUTY_ENABLED
-              value: "false"
-            - name: TELEGRAM_BOT_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: alerting-secrets
-                  key: telegram-bot-token
-                  optional: true
-            - name: TELEGRAM_CHAT_ID
-              valueFrom:
-                secretKeyRef:
-                  name: alerting-secrets
-                  key: telegram-chat-id
-                  optional: true
-            - name: TELEGRAM_ENABLED
-              value: "false"
-            - name: WEBHOOK_URL
-              valueFrom:
-                secretKeyRef:
-                  name: alerting-secrets
-                  key: webhook-url
-                  optional: true
-            - name: WEBHOOK_ENABLED
-              value: "false"
-          resources:
-            requests:
-              cpu: "100m"
-              memory: "256Mi"
-            limits:
-              cpu: "500m"
-              memory: "1Gi"
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 9090
-            initialDelaySeconds: 30
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /ready
-              port: 9090
-            initialDelaySeconds: 10
-            periodSeconds: 5
+      - name: alerting-service
+        image: crypto-risk/alerting-service:v0.1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 9090
+          name: metrics
+        env:
+        - name: KAFKA_BROKERS
+          value: crypto-risk-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093
+        - name: KAFKA_TOPIC
+          value: signals.v1
+        - name: KAFKA_GROUP_ID
+          value: alerting-service
+        - name: LOG_LEVEL
+          value: INFO
+        - name: LOG_FORMAT
+          value: json
+        - name: METRICS_PORT
+          value: '9090'
+        - name: METRICS_PATH
+          value: /metrics
+        - name: SLACK_WEBHOOK_URL
+          valueFrom:
+            secretKeyRef:
+              name: alerting-secrets
+              key: slack-webhook-url
+              optional: true
+        - name: SLACK_CHANNEL
+          value: '#alerts'
+        - name: SLACK_ENABLED
+          value: 'false'
+        - name: EMAIL_SMTP_HOST
+          valueFrom:
+            secretKeyRef:
+              name: alerting-secrets
+              key: email-smtp-host
+              optional: true
+        - name: EMAIL_SMTP_PORT
+          value: '587'
+        - name: EMAIL_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: alerting-secrets
+              key: email-username
+              optional: true
+        - name: EMAIL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: alerting-secrets
+              key: email-password
+              optional: true
+        - name: EMAIL_FROM
+          value: alerting@crypto-risk.local
+        - name: EMAIL_ENABLED
+          value: 'false'
+        - name: PAGERDUTY_INTEGRATION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: alerting-secrets
+              key: pagerduty-key
+              optional: true
+        - name: PAGERDUTY_ENABLED
+          value: 'false'
+        - name: TELEGRAM_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: alerting-secrets
+              key: telegram-bot-token
+              optional: true
+        - name: TELEGRAM_CHAT_ID
+          valueFrom:
+            secretKeyRef:
+              name: alerting-secrets
+              key: telegram-chat-id
+              optional: true
+        - name: TELEGRAM_ENABLED
+          value: 'false'
+        - name: WEBHOOK_URL
+          valueFrom:
+            secretKeyRef:
+              name: alerting-secrets
+              key: webhook-url
+              optional: true
+        - name: WEBHOOK_ENABLED
+          value: 'false'
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 9090
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 9090
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                labelSelector:
-                  matchExpressions:
-                    - key: app
-                      operator: In
-                      values:
-                        - alerting-service
-                topologyKey: kubernetes.io/hostname
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - alerting-service
+              topologyKey: kubernetes.io/hostname
+      automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: Service
@@ -156,9 +164,9 @@ metadata:
     app: alerting-service
 spec:
   ports:
-    - port: 9090
-      targetPort: 9090
-      name: metrics
+  - port: 9090
+    targetPort: 9090
+    name: metrics
   selector:
     app: alerting-service
   clusterIP: None

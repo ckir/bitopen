@@ -4,58 +4,19 @@ metadata:
   name: tempo-config
   namespace: monitoring
 data:
-  tempo.yaml: |
-    server:
-      http_listen_port: 3200
-      grpc_listen_port: 9095
-    
-    distributor:
-      receivers:
-        jaeger:
-          protocols:
-            thrift_http:
-              endpoint: 0.0.0.0:14268
-            grpc:
-              endpoint: 0.0.0.0:14250
-            thrift_binary:
-              endpoint: 0.0.0.0:6831
-            thrift_compact:
-              endpoint: 0.0.0.0:6832
-        zipkin:
-          endpoint: 0.0.0.0:9411
-        otlp:
-          protocols:
-            http:
-              endpoint: 0.0.0.0:4318
-            grpc:
-              endpoint: 0.0.0.0:4317
-    
-    ingester:
-      max_block_duration: 5m
-      trace_idle_period: 10s
-      max_block_bytes: 1_000_000
-    
-    compactor:
-      compaction:
-        block_retention: 72h
-        compacted_block_retention: 1h
-    
-    storage:
-      trace:
-        backend: local
-        wal:
-          path: /var/tempo/wal
-        local:
-          path: /var/tempo/traces
-    
-    overrides:
-      defaults:
-        ingestion_rate_limit_mb: 20
-        ingestion_burst_size_mb: 50
-    
-    limits:
-      max_bytes_per_trace: 10_000_000
-      max_search_bytes_per_trace: 1_000_000
+  tempo.yaml: "server:\n  http_listen_port: 3200\n  grpc_listen_port: 9095\n\ndistributor:\n\
+    \  receivers:\n    jaeger:\n      protocols:\n        thrift_http:\n         \
+    \ endpoint: 0.0.0.0:14268\n        grpc:\n          endpoint: 0.0.0.0:14250\n\
+    \        thrift_binary:\n          endpoint: 0.0.0.0:6831\n        thrift_compact:\n\
+    \          endpoint: 0.0.0.0:6832\n    zipkin:\n      endpoint: 0.0.0.0:9411\n\
+    \    otlp:\n      protocols:\n        http:\n          endpoint: 0.0.0.0:4318\n\
+    \        grpc:\n          endpoint: 0.0.0.0:4317\n\ningester:\n  max_block_duration:\
+    \ 5m\n  trace_idle_period: 10s\n  max_block_bytes: 1_000_000\n\ncompactor:\n \
+    \ compaction:\n    block_retention: 72h\n    compacted_block_retention: 1h\n\n\
+    storage:\n  trace:\n    backend: local\n    wal:\n      path: /var/tempo/wal\n\
+    \    local:\n      path: /var/tempo/traces\n\noverrides:\n  defaults:\n    ingestion_rate_limit_mb:\
+    \ 20\n    ingestion_burst_size_mb: 50\n\nlimits:\n  max_bytes_per_trace: 10_000_000\n\
+    \  max_search_bytes_per_trace: 1_000_000\n"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -74,65 +35,76 @@ spec:
       labels:
         app: tempo
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "3200"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '3200'
     spec:
       containers:
-        - name: tempo
-          image: grafana/tempo:2.4.1
-          imagePullPolicy: IfNotPresent
-          args:
-            - '-config.file=/etc/tempo/tempo.yaml'
-          ports:
-            - containerPort: 3200
-              name: http
-            - containerPort: 9095
-              name: grpc
-            - containerPort: 14268
-              name: jaeger-thrift-http
-            - containerPort: 14250
-              name: jaeger-grpc
-            - containerPort: 6831
-              name: jaeger-thrift-binary
-            - containerPort: 6832
-              name: jaeger-thrift-compact
-            - containerPort: 9411
-              name: zipkin
-            - containerPort: 4318
-              name: otlp-http
-            - containerPort: 4317
-              name: otlp-grpc
-          volumeMounts:
-            - name: config
-              mountPath: /etc/tempo
-            - name: data
-              mountPath: /var/tempo
-          resources:
-            requests:
-              memory: "1Gi"
-              cpu: "500m"
-            limits:
-              memory: "2Gi"
-              cpu: "1"
-          readinessProbe:
-            httpGet:
-              path: /ready
-              port: 3200
-            initialDelaySeconds: 10
-            periodSeconds: 5
-          livenessProbe:
-            httpGet:
-              path: /ready
-              port: 3200
-            initialDelaySeconds: 30
-            periodSeconds: 10
-      volumes:
+      - name: tempo
+        image: grafana/tempo:2.4.1
+        imagePullPolicy: IfNotPresent
+        args:
+        - -config.file=/etc/tempo/tempo.yaml
+        ports:
+        - containerPort: 3200
+          name: http
+        - containerPort: 9095
+          name: grpc
+        - containerPort: 14268
+          name: jaeger-thrift-http
+        - containerPort: 14250
+          name: jaeger-grpc
+        - containerPort: 6831
+          name: jaeger-thrift-binary
+        - containerPort: 6832
+          name: jaeger-thrift-compact
+        - containerPort: 9411
+          name: zipkin
+        - containerPort: 4318
+          name: otlp-http
+        - containerPort: 4317
+          name: otlp-grpc
+        volumeMounts:
         - name: config
-          configMap:
-            name: tempo-config
+          mountPath: /etc/tempo
         - name: data
-          persistentVolumeClaim:
-            claimName: tempo-data
+          mountPath: /var/tempo
+        resources:
+          requests:
+            memory: 1Gi
+            cpu: 500m
+          limits:
+            memory: 2Gi
+            cpu: '1'
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 3200
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /ready
+            port: 3200
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: config
+        configMap:
+          name: tempo-config
+      - name: data
+        persistentVolumeClaim:
+          claimName: tempo-data
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -140,7 +112,8 @@ metadata:
   name: tempo-data
   namespace: monitoring
 spec:
-  accessModes: ["ReadWriteOnce"]
+  accessModes:
+  - ReadWriteOnce
   resources:
     requests:
       storage: 20Gi
@@ -155,29 +128,29 @@ metadata:
 spec:
   type: ClusterIP
   ports:
-    - port: 3200
-      targetPort: 3200
-      protocol: TCP
-      name: http
-    - port: 9095
-      targetPort: 9095
-      protocol: TCP
-      name: grpc
-    - port: 14268
-      targetPort: 14268
-      protocol: TCP
-      name: jaeger-thrift-http
-    - port: 14250
-      targetPort: 14250
-      protocol: TCP
-      name: jaeger-grpc
-    - port: 4318
-      targetPort: 4318
-      protocol: TCP
-      name: otlp-http
-    - port: 4317
-      targetPort: 4317
-      protocol: TCP
-      name: otlp-grpc
+  - port: 3200
+    targetPort: 3200
+    protocol: TCP
+    name: http
+  - port: 9095
+    targetPort: 9095
+    protocol: TCP
+    name: grpc
+  - port: 14268
+    targetPort: 14268
+    protocol: TCP
+    name: jaeger-thrift-http
+  - port: 14250
+    targetPort: 14250
+    protocol: TCP
+    name: jaeger-grpc
+  - port: 4318
+    targetPort: 4318
+    protocol: TCP
+    name: otlp-http
+  - port: 4317
+    targetPort: 4317
+    protocol: TCP
+    name: otlp-grpc
   selector:
     app: tempo

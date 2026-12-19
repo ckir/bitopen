@@ -17,13 +17,13 @@ spec:
         app: portfolio-optimizer
         version: v1
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9090"
-        prometheus.io/path: "/metrics"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9090'
+        prometheus.io/path: /metrics
     spec:
       containers:
       - name: portfolio-optimizer
-        image: crypto-risk/portfolio-optimizer:latest
+        image: crypto-risk/portfolio-optimizer:v0.1.0
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080
@@ -42,24 +42,24 @@ spec:
               name: crypto-risk-secrets
               key: redis-url
         - name: DEFAULT_CONFIDENCE_LEVEL
-          value: "0.95"
+          value: '0.95'
         - name: DEFAULT_LOOKBACK_DAYS
-          value: "90"
+          value: '90'
         - name: DEFAULT_MAX_WEIGHT
-          value: "0.5"
+          value: '0.5'
         - name: DEFAULT_MAX_CRYPTO_BETA
-          value: "0.3"
+          value: '0.3'
         - name: DEFAULT_MIN_EXPECTED_RETURN
-          value: "0.05"
+          value: '0.05'
         - name: DEFAULT_MAX_HEDGE_COST_BPS
-          value: "200"
+          value: '200'
         resources:
           requests:
-            cpu: "500m"
-            memory: "1Gi"
+            cpu: 500m
+            memory: 1Gi
           limits:
-            cpu: "2000m"
-            memory: "4Gi"
+            cpu: 2000m
+            memory: 4Gi
         livenessProbe:
           httpGet:
             path: /health
@@ -72,6 +72,17 @@ spec:
             port: 9090
           initialDelaySeconds: 10
           periodSeconds: 5
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: v1
 kind: Service

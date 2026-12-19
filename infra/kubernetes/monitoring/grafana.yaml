@@ -4,42 +4,17 @@ metadata:
   name: grafana-datasources
   namespace: monitoring
 data:
-  datasources.yaml: |
-    apiVersion: 1
-    datasources:
-      - name: Prometheus
-        type: prometheus
-        access: proxy
-        url: http://prometheus.monitoring.svc.cluster.local:9090
-        isDefault: true
-        editable: false
-        jsonData:
-          timeInterval: "15s"
-          queryTimeout: "60s"
-      
-      - name: Tempo
-        type: tempo
-        access: proxy
-        url: http://tempo.monitoring.svc.cluster.local:3200
-        editable: false
-        jsonData:
-          serviceMap:
-            datasourceUid: 'prometheus'
-          nodeGraph:
-            enabled: true
-      
-      - name: Loki
-        type: loki
-        access: proxy
-        url: http://loki.monitoring.svc.cluster.local:3100
-        editable: false
-        jsonData:
-          maxLines: 1000
-          derivedFields:
-            - name: TraceID
-              matcherRegex: "traceID=(\\w+)"
-              url: "$${__value.raw}"
-              datasourceUid: tempo
+  datasources.yaml: "apiVersion: 1\ndatasources:\n  - name: Prometheus\n    type:\
+    \ prometheus\n    access: proxy\n    url: http://prometheus.monitoring.svc.cluster.local:9090\n\
+    \    isDefault: true\n    editable: false\n    jsonData:\n      timeInterval:\
+    \ \"15s\"\n      queryTimeout: \"60s\"\n  \n  - name: Tempo\n    type: tempo\n\
+    \    access: proxy\n    url: http://tempo.monitoring.svc.cluster.local:3200\n\
+    \    editable: false\n    jsonData:\n      serviceMap:\n        datasourceUid:\
+    \ 'prometheus'\n      nodeGraph:\n        enabled: true\n  \n  - name: Loki\n\
+    \    type: loki\n    access: proxy\n    url: http://loki.monitoring.svc.cluster.local:3100\n\
+    \    editable: false\n    jsonData:\n      maxLines: 1000\n      derivedFields:\n\
+    \        - name: TraceID\n          matcherRegex: \"traceID=(\\\\w+)\"\n     \
+    \     url: \"$${__value.raw}\"\n          datasourceUid: tempo\n"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -47,112 +22,47 @@ metadata:
   name: grafana-dashboards
   namespace: monitoring
 data:
-  crypto-risk-overview.json: |
-    {
-      "dashboard": {
-        "title": "Crypto Risk Platform Overview",
-        "tags": ["crypto-risk", "overview"],
-        "timezone": "utc",
-        "panels": [
-          {
-            "id": 1,
-            "title": "Ingestion Events/sec",
-            "type": "graph",
-            "datasource": "Prometheus",
-            "targets": [
-              {
-                "expr": "rate(cryptanalytic_events_ingested_total[1m])",
-                "legendFormat": "{{source}}"
-              }
-            ],
-            "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8}
-          },
-          {
-            "id": 2,
-            "title": "Signals Generated",
-            "type": "graph",
-            "datasource": "Prometheus",
-            "targets": [
-              {
-                "expr": "rate(signals_generated_total[5m])",
-                "legendFormat": "{{curve}} - {{model_version}}"
-              }
-            ],
-            "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8}
-          },
-          {
-            "id": 3,
-            "title": "Kafka Consumer Lag",
-            "type": "graph",
-            "datasource": "Prometheus",
-            "targets": [
-              {
-                "expr": "kafka_consumergroup_lag",
-                "legendFormat": "{{topic}} - {{consumergroup}}"
-              }
-            ],
-            "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8}
-          },
-          {
-            "id": 4,
-            "title": "API Request Latency (P95)",
-            "type": "graph",
-            "datasource": "Prometheus",
-            "targets": [
-              {
-                "expr": "histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job=\"api-gateway\"}[5m]))",
-                "legendFormat": "{{handler}}"
-              }
-            ],
-            "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8}
-          },
-          {
-            "id": 5,
-            "title": "Backtest Queue",
-            "type": "stat",
-            "datasource": "Prometheus",
-            "targets": [
-              {
-                "expr": "kafka_consumergroup_lag{topic=\"backtest.jobs.v1\"}",
-                "legendFormat": "Pending Jobs"
-              }
-            ],
-            "gridPos": {"x": 0, "y": 16, "w": 6, "h": 4}
-          },
-          {
-            "id": 6,
-            "title": "Active Alerts",
-            "type": "stat",
-            "datasource": "Prometheus",
-            "targets": [
-              {
-                "expr": "ALERTS{alertstate=\"firing\"}",
-                "legendFormat": "{{alertname}}"
-              }
-            ],
-            "gridPos": {"x": 6, "y": 16, "w": 6, "h": 4}
-          },
-          {
-            "id": 7,
-            "title": "Database Connections",
-            "type": "graph",
-            "datasource": "Prometheus",
-            "targets": [
-              {
-                "expr": "pg_stat_database_numbackends{datname=\"crypto_risk\"}",
-                "legendFormat": "Active Connections"
-              }
-            ],
-            "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8}
-          }
-        ],
-        "time": {
-          "from": "now-1h",
-          "to": "now"
-        },
-        "refresh": "30s"
-      }
-    }
+  crypto-risk-overview.json: "{\n  \"dashboard\": {\n    \"title\": \"Crypto Risk\
+    \ Platform Overview\",\n    \"tags\": [\"crypto-risk\", \"overview\"],\n    \"\
+    timezone\": \"utc\",\n    \"panels\": [\n      {\n        \"id\": 1,\n       \
+    \ \"title\": \"Ingestion Events/sec\",\n        \"type\": \"graph\",\n       \
+    \ \"datasource\": \"Prometheus\",\n        \"targets\": [\n          {\n     \
+    \       \"expr\": \"rate(cryptanalytic_events_ingested_total[1m])\",\n       \
+    \     \"legendFormat\": \"{{source}}\"\n          }\n        ],\n        \"gridPos\"\
+    : {\"x\": 0, \"y\": 0, \"w\": 12, \"h\": 8}\n      },\n      {\n        \"id\"\
+    : 2,\n        \"title\": \"Signals Generated\",\n        \"type\": \"graph\",\n\
+    \        \"datasource\": \"Prometheus\",\n        \"targets\": [\n          {\n\
+    \            \"expr\": \"rate(signals_generated_total[5m])\",\n            \"\
+    legendFormat\": \"{{curve}} - {{model_version}}\"\n          }\n        ],\n \
+    \       \"gridPos\": {\"x\": 12, \"y\": 0, \"w\": 12, \"h\": 8}\n      },\n  \
+    \    {\n        \"id\": 3,\n        \"title\": \"Kafka Consumer Lag\",\n     \
+    \   \"type\": \"graph\",\n        \"datasource\": \"Prometheus\",\n        \"\
+    targets\": [\n          {\n            \"expr\": \"kafka_consumergroup_lag\",\n\
+    \            \"legendFormat\": \"{{topic}} - {{consumergroup}}\"\n          }\n\
+    \        ],\n        \"gridPos\": {\"x\": 0, \"y\": 8, \"w\": 12, \"h\": 8}\n\
+    \      },\n      {\n        \"id\": 4,\n        \"title\": \"API Request Latency\
+    \ (P95)\",\n        \"type\": \"graph\",\n        \"datasource\": \"Prometheus\"\
+    ,\n        \"targets\": [\n          {\n            \"expr\": \"histogram_quantile(0.95,\
+    \ rate(http_request_duration_seconds_bucket{job=\\\"api-gateway\\\"}[5m]))\",\n\
+    \            \"legendFormat\": \"{{handler}}\"\n          }\n        ],\n    \
+    \    \"gridPos\": {\"x\": 12, \"y\": 8, \"w\": 12, \"h\": 8}\n      },\n     \
+    \ {\n        \"id\": 5,\n        \"title\": \"Backtest Queue\",\n        \"type\"\
+    : \"stat\",\n        \"datasource\": \"Prometheus\",\n        \"targets\": [\n\
+    \          {\n            \"expr\": \"kafka_consumergroup_lag{topic=\\\"backtest.jobs.v1\\\
+    \"}\",\n            \"legendFormat\": \"Pending Jobs\"\n          }\n        ],\n\
+    \        \"gridPos\": {\"x\": 0, \"y\": 16, \"w\": 6, \"h\": 4}\n      },\n  \
+    \    {\n        \"id\": 6,\n        \"title\": \"Active Alerts\",\n        \"\
+    type\": \"stat\",\n        \"datasource\": \"Prometheus\",\n        \"targets\"\
+    : [\n          {\n            \"expr\": \"ALERTS{alertstate=\\\"firing\\\"}\"\
+    ,\n            \"legendFormat\": \"{{alertname}}\"\n          }\n        ],\n\
+    \        \"gridPos\": {\"x\": 6, \"y\": 16, \"w\": 6, \"h\": 4}\n      },\n  \
+    \    {\n        \"id\": 7,\n        \"title\": \"Database Connections\",\n   \
+    \     \"type\": \"graph\",\n        \"datasource\": \"Prometheus\",\n        \"\
+    targets\": [\n          {\n            \"expr\": \"pg_stat_database_numbackends{datname=\\\
+    \"crypto_risk\\\"}\",\n            \"legendFormat\": \"Active Connections\"\n\
+    \          }\n        ],\n        \"gridPos\": {\"x\": 12, \"y\": 16, \"w\": 12,\
+    \ \"h\": 8}\n      }\n    ],\n    \"time\": {\n      \"from\": \"now-1h\",\n \
+    \     \"to\": \"now\"\n    },\n    \"refresh\": \"30s\"\n  }\n}\n"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -171,66 +81,77 @@ spec:
       labels:
         app: grafana
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "3000"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '3000'
     spec:
       containers:
-        - name: grafana
-          image: grafana/grafana:10.2.2
-          imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 3000
-              name: http
-          env:
-            - name: GF_SECURITY_ADMIN_USER
-              value: "admin"
-            - name: GF_SECURITY_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: grafana-credentials
-                  key: GF_SECURITY_ADMIN_PASSWORD
-            - name: GF_USERS_ALLOW_SIGN_UP
-              value: "false"
-            - name: GF_AUTH_ANONYMOUS_ENABLED
-              value: "false"
-            - name: GF_INSTALL_PLUGINS
-              value: "grafana-piechart-panel,grafana-worldmap-panel"
-          volumeMounts:
-            - name: datasources
-              mountPath: /etc/grafana/provisioning/datasources
-            - name: dashboards
-              mountPath: /etc/grafana/provisioning/dashboards
-            - name: data
-              mountPath: /var/lib/grafana
-          resources:
-            requests:
-              memory: "256Mi"
-              cpu: "100m"
-            limits:
-              memory: "512Mi"
-              cpu: "500m"
-          readinessProbe:
-            httpGet:
-              path: /api/health
-              port: 3000
-            initialDelaySeconds: 10
-            periodSeconds: 5
-          livenessProbe:
-            httpGet:
-              path: /api/health
-              port: 3000
-            initialDelaySeconds: 30
-            periodSeconds: 10
-      volumes:
+      - name: grafana
+        image: grafana/grafana:10.2.2
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        - name: GF_SECURITY_ADMIN_USER
+          value: admin
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: grafana-credentials
+              key: GF_SECURITY_ADMIN_PASSWORD
+        - name: GF_USERS_ALLOW_SIGN_UP
+          value: 'false'
+        - name: GF_AUTH_ANONYMOUS_ENABLED
+          value: 'false'
+        - name: GF_INSTALL_PLUGINS
+          value: grafana-piechart-panel,grafana-worldmap-panel
+        volumeMounts:
         - name: datasources
-          configMap:
-            name: grafana-datasources
+          mountPath: /etc/grafana/provisioning/datasources
         - name: dashboards
-          configMap:
-            name: grafana-dashboards
+          mountPath: /etc/grafana/provisioning/dashboards
         - name: data
-          persistentVolumeClaim:
-            claimName: grafana-data
+          mountPath: /var/lib/grafana
+        resources:
+          requests:
+            memory: 256Mi
+            cpu: 100m
+          limits:
+            memory: 512Mi
+            cpu: 500m
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: datasources
+        configMap:
+          name: grafana-datasources
+      - name: dashboards
+        configMap:
+          name: grafana-dashboards
+      - name: data
+        persistentVolumeClaim:
+          claimName: grafana-data
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -238,19 +159,11 @@ metadata:
   name: grafana-data
   namespace: monitoring
 spec:
-  accessModes: ["ReadWriteOnce"]
+  accessModes:
+  - ReadWriteOnce
   resources:
     requests:
       storage: 10Gi
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: grafana-credentials
-  namespace: monitoring
-type: Opaque
-stringData:
-  GF_SECURITY_ADMIN_PASSWORD: "changeme-in-production"
 ---
 apiVersion: v1
 kind: Service
@@ -262,9 +175,9 @@ metadata:
 spec:
   type: ClusterIP
   ports:
-    - port: 3000
-      targetPort: 3000
-      protocol: TCP
-      name: http
+  - port: 3000
+    targetPort: 3000
+    protocol: TCP
+    name: http
   selector:
     app: grafana

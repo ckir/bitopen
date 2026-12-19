@@ -19,79 +19,88 @@ spec:
         component: platform
         version: v1
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9090"
-        prometheus.io/path: "/metrics"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9090'
+        prometheus.io/path: /metrics
     spec:
       serviceAccountName: signal-engine
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-        - name: signal-engine
-          image: crypto-risk/signal-engine:latest
-          imagePullPolicy: IfNotPresent
-          ports:
-            - containerPort: 9090
-              name: metrics
-          env:
-            - name: KAFKA_BOOTSTRAP_SERVERS
-              value: "crypto-risk-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093"
-            - name: KAFKA_INPUT_TOPIC
-              value: "cryptanalytic.events.v1"
-            - name: KAFKA_OUTPUT_TOPIC
-              value: "signals.v1"
-            - name: KAFKA_CONSUMER_GROUP
-              value: "signal-engine"
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: timescaledb-credentials
-                  key: url
-            - name: BASE_PRIOR_ALPHA
-              value: "1.0"
-            - name: BASE_PRIOR_BETA
-              value: "99.0"
-            - name: MODEL_VERSION
-              value: "heuristic-v1"
-            - name: LOG_LEVEL
-              value: "INFO"
-            - name: LOG_JSON
-              value: "true"
-            - name: PROMETHEUS_PORT
-              value: "9090"
-          resources:
-            requests:
-              cpu: "250m"
-              memory: "512Mi"
-            limits:
-              cpu: "1000m"
-              memory: "2Gi"
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 9090
-            initialDelaySeconds: 30
-            periodSeconds: 10
-          readinessProbe:
-            httpGet:
-              path: /ready
-              port: 9090
-            initialDelaySeconds: 10
-            periodSeconds: 5
+      - name: signal-engine
+        image: crypto-risk/signal-engine:v0.1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 9090
+          name: metrics
+        env:
+        - name: KAFKA_BOOTSTRAP_SERVERS
+          value: crypto-risk-kafka-kafka-bootstrap.kafka.svc.cluster.local:9093
+        - name: KAFKA_INPUT_TOPIC
+          value: cryptanalytic.events.v1
+        - name: KAFKA_OUTPUT_TOPIC
+          value: signals.v1
+        - name: KAFKA_CONSUMER_GROUP
+          value: signal-engine
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: timescaledb-credentials
+              key: url
+        - name: BASE_PRIOR_ALPHA
+          value: '1.0'
+        - name: BASE_PRIOR_BETA
+          value: '99.0'
+        - name: MODEL_VERSION
+          value: heuristic-v1
+        - name: LOG_LEVEL
+          value: INFO
+        - name: LOG_JSON
+          value: 'true'
+        - name: PROMETHEUS_PORT
+          value: '9090'
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: 1000m
+            memory: 2Gi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 9090
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 9090
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              podAffinityTerm:
-                labelSelector:
-                  matchExpressions:
-                    - key: app
-                      operator: In
-                      values:
-                        - signal-engine
-                topologyKey: kubernetes.io/hostname
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - signal-engine
+              topologyKey: kubernetes.io/hostname
+      automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: Service
@@ -102,9 +111,9 @@ metadata:
     app: signal-engine
 spec:
   ports:
-    - port: 9090
-      targetPort: 9090
-      name: metrics
+  - port: 9090
+    targetPort: 9090
+    name: metrics
   selector:
     app: signal-engine
   clusterIP: None

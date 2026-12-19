@@ -12,15 +12,23 @@ spec:
     - match:
         - uri:
             prefix: /graphql
+          headers:
+            upgrade:
+              exact: websocket
       route:
         - destination:
             host: api-gateway.crypto-risk.svc.cluster.local
             port:
               number: 8080
-      retries:
-        attempts: 3
-        perTryTimeout: 10s
-        retryOn: connect-failure,refused-stream,unavailable,cancelled,retriable-status-codes
+      websocketUpgrade: true
+    - match:
+        - uri:
+            prefix: /graphql
+      route:
+        - destination:
+            host: api-gateway.crypto-risk.svc.cluster.local
+            port:
+              number: 8080
       timeout: 30s
     - match:
         - uri:
@@ -57,7 +65,7 @@ spec:
         - destination:
             host: ingestion-service.crypto-risk.svc.cluster.local
             port:
-              number: 8080
+              number: 9090
 ---
 apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
@@ -72,7 +80,7 @@ spec:
         - destination:
             host: signal-engine.crypto-risk.svc.cluster.local
             port:
-              number: 8080
+              number: 9090
 ---
 apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
@@ -87,7 +95,7 @@ spec:
         - destination:
             host: market-data-service.crypto-risk.svc.cluster.local
             port:
-              number: 8080
+              number: 9090
 ---
 apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
@@ -102,7 +110,7 @@ spec:
         - destination:
             host: backtest-engine.crypto-risk.svc.cluster.local
             port:
-              number: 8080
+              number: 9090
 ---
 apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
@@ -117,7 +125,7 @@ spec:
         - destination:
             host: portfolio-optimizer.crypto-risk.svc.cluster.local
             port:
-              number: 8080
+              number: 50051
 ---
 apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
@@ -132,7 +140,7 @@ spec:
         - destination:
             host: derivative-pricer.crypto-risk.svc.cluster.local
             port:
-              number: 8080
+              number: 50051
 ---
 apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
@@ -147,7 +155,7 @@ spec:
         - destination:
             host: alerting-service.crypto-risk.svc.cluster.local
             port:
-              number: 8080
+              number: 9090
 ---
 apiVersion: networking.istio.io/v1beta1
 kind: VirtualService
@@ -162,72 +170,4 @@ spec:
         - destination:
             host: research-api.crypto-risk.svc.cluster.local
             port:
-              number: 8080
----
-apiVersion: networking.istio.io/v1beta1
-kind: VirtualService
-metadata:
-  name: grafana
-  namespace: monitoring
-spec:
-  hosts:
-    - "grafana.crypto-risk.local"
-  gateways:
-    - monitoring-gateway
-  http:
-    - route:
-        - destination:
-            host: grafana.monitoring.svc.cluster.local
-            port:
-              number: 3000
----
-apiVersion: networking.istio.io/v1beta1
-kind: VirtualService
-metadata:
-  name: prometheus
-  namespace: monitoring
-spec:
-  hosts:
-    - "prometheus.crypto-risk.local"
-  gateways:
-    - monitoring-gateway
-  http:
-    - route:
-        - destination:
-            host: prometheus.monitoring.svc.cluster.local
-            port:
-              number: 9090
----
-apiVersion: networking.istio.io/v1beta1
-kind: VirtualService
-metadata:
-  name: tempo
-  namespace: monitoring
-spec:
-  hosts:
-    - "tempo.crypto-risk.local"
-  gateways:
-    - monitoring-gateway
-  http:
-    - route:
-        - destination:
-            host: tempo.monitoring.svc.cluster.local
-            port:
-              number: 3200
----
-apiVersion: networking.istio.io/v1beta1
-kind: VirtualService
-metadata:
-  name: loki
-  namespace: monitoring
-spec:
-  hosts:
-    - "loki.crypto-risk.local"
-  gateways:
-    - monitoring-gateway
-  http:
-    - route:
-        - destination:
-            host: loki.monitoring.svc.cluster.local
-            port:
-              number: 3100
+              number: 8888

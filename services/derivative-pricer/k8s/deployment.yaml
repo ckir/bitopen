@@ -17,13 +17,13 @@ spec:
         app: derivative-pricer
         version: v1
       annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9090"
-        prometheus.io/path: "/metrics"
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9090'
+        prometheus.io/path: /metrics
     spec:
       containers:
       - name: derivative-pricer
-        image: crypto-risk/derivative-pricer:latest
+        image: crypto-risk/derivative-pricer:v0.1.0
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 50051
@@ -32,11 +32,11 @@ spec:
           name: metrics
         resources:
           requests:
-            cpu: "500m"
-            memory: "1Gi"
+            cpu: 500m
+            memory: 1Gi
           limits:
-            cpu: "2000m"
-            memory: "4Gi"
+            cpu: 2000m
+            memory: 4Gi
         livenessProbe:
           grpc:
             port: 50051
@@ -47,6 +47,17 @@ spec:
             port: 50051
           initialDelaySeconds: 10
           periodSeconds: 5
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
 ---
 apiVersion: v1
 kind: Service

@@ -24,14 +24,22 @@ spec:
         prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: market-data-service
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: market-data-service
-          image: crypto-risk/market-data-service:latest
+          image: crypto-risk/market-data-service:v0.1.0
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 9090
               name: metrics
@@ -49,7 +57,10 @@ spec:
             - name: GRPC_PORT
               value: "9091"
             - name: STORAGE_TIMESCALEDB_URL
-              value: "postgres://postgres:password@timescaledb:5432/crypto_risk?sslmode=disable"
+              valueFrom:
+                secretKeyRef:
+                  name: market-data-db-credentials
+                  key: DATABASE_URL
             - name: STORAGE_TIMESCALEDB_POOL_SIZE
               value: "10"
             - name: STORAGE_TIMESCALEDB_BATCH_SIZE
@@ -140,27 +151,3 @@ kind: ServiceAccount
 metadata:
   name: market-data-service
   namespace: crypto-risk
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: market-data-service
-  namespace: crypto-risk
-rules:
-  - apiGroups: [""]
-    resources: ["pods", "configmaps", "secrets"]
-    verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: market-data-service
-  namespace: crypto-risk
-subjects:
-  - kind: ServiceAccount
-    name: market-data-service
-    namespace: crypto-risk
-roleRef:
-  kind: Role
-  name: market-data-service
-  apiGroup: rbac.authorization.k8s.io

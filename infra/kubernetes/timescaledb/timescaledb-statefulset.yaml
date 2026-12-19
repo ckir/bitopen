@@ -7,8 +7,8 @@ metadata:
     app: timescaledb
 spec:
   ports:
-    - port: 5432
-      name: postgres
+  - port: 5432
+    name: postgres
   selector:
     app: timescaledb
   clusterIP: None
@@ -30,55 +30,73 @@ spec:
         app: timescaledb
     spec:
       containers:
-        - name: timescaledb
-          image: timescale/timescaledb:latest-pg15
-          ports:
-            - containerPort: 5432
-              name: postgres
-          env:
-            - name: POSTGRES_DB
-              value: crypto_risk
-            - name: POSTGRES_USER
-              value: crypto_risk
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: timescaledb-credentials
-                  key: password
-          volumeMounts:
-            - name: timescaledb-data
-              mountPath: /var/lib/postgresql/data
-            - name: timescaledb-init
-              mountPath: /docker-entrypoint-initdb.d
-          resources:
-            requests:
-              memory: 2Gi
-              cpu: 1000m
-            limits:
-              memory: 4Gi
-              cpu: 2000m
-          livenessProbe:
-            exec:
-              command: ["pg_isready", "-U", "crypto_risk"]
-            initialDelaySeconds: 30
-            periodSeconds: 10
-          readinessProbe:
-            exec:
-              command: ["pg_isready", "-U", "crypto_risk"]
-            initialDelaySeconds: 5
-            periodSeconds: 5
-      volumes:
+      - name: timescaledb
+        image: timescale/timescaledb:2.32.3-pg16-oss
+        ports:
+        - containerPort: 5432
+          name: postgres
+        env:
+        - name: POSTGRES_DB
+          value: crypto_risk
+        - name: POSTGRES_USER
+          value: crypto_risk
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: timescaledb-credentials
+              key: password
+        volumeMounts:
+        - name: timescaledb-data
+          mountPath: /var/lib/postgresql/data
         - name: timescaledb-init
-          configMap:
-            name: timescaledb-init-sql
-  volumeClaimTemplates:
-    - metadata:
-        name: timescaledb-data
-      spec:
-        accessModes: ["ReadWriteOnce"]
+          mountPath: /docker-entrypoint-initdb.d
         resources:
           requests:
-            storage: 50Gi
+            memory: 2Gi
+            cpu: 1000m
+          limits:
+            memory: 4Gi
+            cpu: 2000m
+        livenessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - crypto_risk
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - crypto_risk
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+      volumes:
+      - name: timescaledb-init
+        configMap:
+          name: timescaledb-init-sql
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+  volumeClaimTemplates:
+  - metadata:
+      name: timescaledb-data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 50Gi
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -86,106 +104,47 @@ metadata:
   name: timescaledb-init-sql
   namespace: crypto-risk
 data:
-  init.sql: |
-    CREATE EXTENSION IF NOT EXISTS timescaledb;
-    
-    CREATE TABLE IF NOT EXISTS cryptanalytic_events (
-      event_id UUID PRIMARY KEY,
-      source TEXT NOT NULL,
-      title TEXT NOT NULL,
-      abstract TEXT,
-      authors TEXT[],
-      url TEXT UNIQUE NOT NULL,
-      published_at TIMESTAMPTZ NOT NULL,
-      ingested_at TIMESTAMPTZ DEFAULT NOW(),
-      curves TEXT[],
-      claim_type TEXT NOT NULL,
-      claimed_constant DOUBLE PRECISION,
-      previous_constant DOUBLE PRECISION,
-      metadata JSONB
-    );
-    SELECT create_hypertable('cryptanalytic_events', 'published_at', if_not_exists => TRUE);
-    CREATE INDEX IF NOT EXISTS idx_cryptanalytic_events_published ON cryptanalytic_events (published_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_cryptanalytic_events_curves ON cryptanalytic_events USING GIN (curves);
-    CREATE INDEX IF NOT EXISTS idx_cryptanalytic_events_claim_type ON cryptanalytic_events (claim_type);
-    
-    CREATE TABLE IF NOT EXISTS signals (
-      signal_id UUID PRIMARY KEY,
-      timestamp TIMESTAMPTZ NOT NULL,
-      curve TEXT NOT NULL,
-      break_prob_1y DOUBLE PRECISION NOT NULL,
-      break_prob_5y DOUBLE PRECISION NOT NULL,
-      expected_constant DOUBLE PRECISION,
-      confidence DOUBLE PRECISION NOT NULL,
-      evidence_ids UUID[],
-      model_version TEXT NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-    SELECT create_hypertable('signals', 'timestamp', if_not_exists => TRUE);
-    CREATE INDEX IF NOT EXISTS idx_signals_timestamp ON signals (timestamp DESC);
-    CREATE INDEX IF NOT EXISTS idx_signals_curve ON signals (curve);
-    CREATE INDEX IF NOT EXISTS idx_signals_model_version ON signals (model_version);
-    
-    CREATE TABLE IF NOT EXISTS market_ticks (
-      symbol TEXT NOT NULL,
-      timestamp TIMESTAMPTZ NOT NULL,
-      bid DOUBLE PRECISION,
-      ask DOUBLE PRECISION,
-      last DOUBLE PRECISION,
-      volume DOUBLE PRECISION,
-      open_interest DOUBLE PRECISION,
-      exchange TEXT NOT NULL
-    );
-    SELECT create_hypertable('market_ticks', 'timestamp', if_not_exists => TRUE);
-    CREATE INDEX IF NOT EXISTS idx_market_ticks_symbol_time ON market_ticks (symbol, timestamp DESC);
-    CREATE INDEX IF NOT EXISTS idx_market_ticks_exchange ON market_ticks (exchange);
-    
-    -- Continuous aggregates for OHLCV
-    CREATE MATERIALIZED VIEW IF NOT EXISTS ohlcv_1m
-    WITH (timescaledb.continuous) AS
-    SELECT time_bucket('1 minute', timestamp) AS bucket,
-           symbol,
-           first(last, timestamp) AS open,
-           max(last) AS high,
-           min(last) AS low,
-           last(last, timestamp) AS close,
-           sum(volume) AS volume
-    FROM market_ticks
-    GROUP BY bucket, symbol
-    WITH NO DATA;
-    
-    CREATE MATERIALIZED VIEW IF NOT EXISTS ohlcv_1h
-    WITH (timescaledb.continuous) AS
-    SELECT time_bucket('1 hour', timestamp) AS bucket,
-           symbol,
-           first(last, timestamp) AS open,
-           max(last) AS high,
-           min(last) AS low,
-           last(last, timestamp) AS close,
-           sum(volume) AS volume
-    FROM market_ticks
-    GROUP BY bucket, symbol
-    WITH NO DATA;
-    
-    -- Backtest results table
-    CREATE TABLE IF NOT EXISTS backtest_results (
-      run_id UUID PRIMARY KEY,
-      strategy_id TEXT NOT NULL,
-      start_date DATE NOT NULL,
-      end_date DATE NOT NULL,
-      sharpe DOUBLE PRECISION,
-      sortino DOUBLE PRECISION,
-      max_drawdown DOUBLE PRECISION,
-      calmar DOUBLE PRECISION,
-      total_return DOUBLE PRECISION,
-      num_trades INTEGER,
-      win_rate DOUBLE PRECISION,
-      avg_win DOUBLE PRECISION,
-      avg_loss DOUBLE PRECISION,
-      equity_curve JSONB,
-      trades JSONB,
-      config JSONB,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-    SELECT create_hypertable('backtest_results', 'created_at', if_not_exists => TRUE);
-    CREATE INDEX IF NOT EXISTS idx_backtest_results_strategy ON backtest_results (strategy_id);
+  init.sql: "CREATE EXTENSION IF NOT EXISTS timescaledb;\n\nCREATE TABLE IF NOT EXISTS\
+    \ cryptanalytic_events (\n  event_id UUID PRIMARY KEY,\n  source TEXT NOT NULL,\n\
+    \  title TEXT NOT NULL,\n  abstract TEXT,\n  authors TEXT[],\n  url TEXT UNIQUE\
+    \ NOT NULL,\n  published_at TIMESTAMPTZ NOT NULL,\n  ingested_at TIMESTAMPTZ DEFAULT\
+    \ NOW(),\n  curves TEXT[],\n  claim_type TEXT NOT NULL,\n  claimed_constant DOUBLE\
+    \ PRECISION,\n  previous_constant DOUBLE PRECISION,\n  metadata JSONB\n);\nSELECT\
+    \ create_hypertable('cryptanalytic_events', 'published_at', if_not_exists => TRUE);\n\
+    CREATE INDEX IF NOT EXISTS idx_cryptanalytic_events_published ON cryptanalytic_events\
+    \ (published_at DESC);\nCREATE INDEX IF NOT EXISTS idx_cryptanalytic_events_curves\
+    \ ON cryptanalytic_events USING GIN (curves);\nCREATE INDEX IF NOT EXISTS idx_cryptanalytic_events_claim_type\
+    \ ON cryptanalytic_events (claim_type);\n\nCREATE TABLE IF NOT EXISTS signals\
+    \ (\n  signal_id UUID PRIMARY KEY,\n  timestamp TIMESTAMPTZ NOT NULL,\n  curve\
+    \ TEXT NOT NULL,\n  break_prob_1y DOUBLE PRECISION NOT NULL,\n  break_prob_5y\
+    \ DOUBLE PRECISION NOT NULL,\n  expected_constant DOUBLE PRECISION,\n  confidence\
+    \ DOUBLE PRECISION NOT NULL,\n  evidence_ids UUID[],\n  model_version TEXT NOT\
+    \ NULL,\n  created_at TIMESTAMPTZ DEFAULT NOW()\n);\nSELECT create_hypertable('signals',\
+    \ 'timestamp', if_not_exists => TRUE);\nCREATE INDEX IF NOT EXISTS idx_signals_timestamp\
+    \ ON signals (timestamp DESC);\nCREATE INDEX IF NOT EXISTS idx_signals_curve ON\
+    \ signals (curve);\nCREATE INDEX IF NOT EXISTS idx_signals_model_version ON signals\
+    \ (model_version);\n\nCREATE TABLE IF NOT EXISTS market_ticks (\n  symbol TEXT\
+    \ NOT NULL,\n  timestamp TIMESTAMPTZ NOT NULL,\n  bid DOUBLE PRECISION,\n  ask\
+    \ DOUBLE PRECISION,\n  last DOUBLE PRECISION,\n  volume DOUBLE PRECISION,\n  open_interest\
+    \ DOUBLE PRECISION,\n  exchange TEXT NOT NULL\n);\nSELECT create_hypertable('market_ticks',\
+    \ 'timestamp', if_not_exists => TRUE);\nCREATE INDEX IF NOT EXISTS idx_market_ticks_symbol_time\
+    \ ON market_ticks (symbol, timestamp DESC);\nCREATE INDEX IF NOT EXISTS idx_market_ticks_exchange\
+    \ ON market_ticks (exchange);\n\n-- Continuous aggregates for OHLCV\nCREATE MATERIALIZED\
+    \ VIEW IF NOT EXISTS ohlcv_1m\nWITH (timescaledb.continuous) AS\nSELECT time_bucket('1\
+    \ minute', timestamp) AS bucket,\n       symbol,\n       first(last, timestamp)\
+    \ AS open,\n       max(last) AS high,\n       min(last) AS low,\n       last(last,\
+    \ timestamp) AS close,\n       sum(volume) AS volume\nFROM market_ticks\nGROUP\
+    \ BY bucket, symbol\nWITH NO DATA;\n\nCREATE MATERIALIZED VIEW IF NOT EXISTS ohlcv_1h\n\
+    WITH (timescaledb.continuous) AS\nSELECT time_bucket('1 hour', timestamp) AS bucket,\n\
+    \       symbol,\n       first(last, timestamp) AS open,\n       max(last) AS high,\n\
+    \       min(last) AS low,\n       last(last, timestamp) AS close,\n       sum(volume)\
+    \ AS volume\nFROM market_ticks\nGROUP BY bucket, symbol\nWITH NO DATA;\n\n-- Backtest\
+    \ results table\nCREATE TABLE IF NOT EXISTS backtest_results (\n  run_id UUID\
+    \ PRIMARY KEY,\n  strategy_id TEXT NOT NULL,\n  start_date DATE NOT NULL,\n  end_date\
+    \ DATE NOT NULL,\n  sharpe DOUBLE PRECISION,\n  sortino DOUBLE PRECISION,\n  max_drawdown\
+    \ DOUBLE PRECISION,\n  calmar DOUBLE PRECISION,\n  total_return DOUBLE PRECISION,\n\
+    \  num_trades INTEGER,\n  win_rate DOUBLE PRECISION,\n  avg_win DOUBLE PRECISION,\n\
+    \  avg_loss DOUBLE PRECISION,\n  equity_curve JSONB,\n  trades JSONB,\n  config\
+    \ JSONB,\n  created_at TIMESTAMPTZ DEFAULT NOW()\n);\nSELECT create_hypertable('backtest_results',\
+    \ 'created_at', if_not_exists => TRUE);\nCREATE INDEX IF NOT EXISTS idx_backtest_results_strategy\
+    \ ON backtest_results (strategy_id);"
