@@ -41,5 +41,8 @@
     "ts-node": "^10.9.0",
     "ts-proto": "^2.25.0",
     "typescript": "^5.3.0"
+  },
+  "overrides": {
+    "@graphql-tools/utils": "^13.2.3"
   }
 }
