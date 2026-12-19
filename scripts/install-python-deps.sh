@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python -m pip install --upgrade pip
 python - <<'PY' > /tmp/py-reqs.txt
 import glob, tomllib
-reqs = {"pytest", "pytest-asyncio", "pytest-mock", "grpcio", "protobuf"}
+reqs = {"grpcio-tools", "pytest", "pytest-asyncio", "pytest-mock", "grpcio", "protobuf"}
 for f in glob.glob("services/*/pyproject.toml") + glob.glob("tests/*/pyproject.toml"):
     p = tomllib.load(open(f, "rb"))["project"]
     reqs.update(p.get("dependencies", []))
@@ -16,3 +16,4 @@ for f in glob.glob("services/*/pyproject.toml") + glob.glob("tests/*/pyproject.t
 print("\n".join(sorted(reqs)))
 PY
 python -m pip install -r /tmp/py-reqs.txt
+python -m pip install -e gen/python

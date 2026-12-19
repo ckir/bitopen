@@ -18,6 +18,20 @@ jobs:
         run: buf lint proto
       - name: Check breaking changes
         run: buf breaking proto --against '.git#branch=main,subdir=proto'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install codegen tooling
+        run: |
+          pip install grpcio-tools
+          npm ci --prefix services/api-gateway
       - name: Verify generated proto code is up to date
         run: ./scripts/gen-proto.sh && git diff --exit-code gen services/api-gateway/src/gen
 
@@ -32,6 +46,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
