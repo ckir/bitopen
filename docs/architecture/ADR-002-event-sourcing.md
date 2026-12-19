@@ -70,14 +70,14 @@ Kafka: signals.v1 (compacted by curve)
 ```
 
 ## Schema Evolution
-- Protobuf schemas in `proto/` directory
+- Protobuf schemas in `proto/` directory (single source of truth)
 - Managed with `buf` for breaking change detection
-- Kafka topics use Schema Registry (Confluent/Aiven)
+- Kafka messages use Protobuf binary encoding with a `content-type` header (`application/x-protobuf`)
 - Forward/backward compatibility required
 
 ## Exactly-Once Semantics
 - Ingestion: Kafka transactions for `cryptanalytic.events.v1`
-- Signal Engine: Kafka transactions for `signals.v1` + TimescaleDB upsert in same transaction (dual write)
+- Signal Engine: Idempotent write-then-produce pattern (replacing dual-write 2PC): upsert to TimescaleDB first (enforcing uniqueness on `event_id`), then produce to `signals.v1`
 - Deduplication: `event_id` tracked in Redis + TimescaleDB unique constraint
 
 ## Replay Capability

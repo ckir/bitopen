@@ -34,8 +34,9 @@ We adopt a **polyglot microservices architecture** where each service is impleme
 ## Communication
 All services communicate via **Apache Kafka** (event streaming) and **gRPC** (synchronous RPC):
 - Kafka topics: `cryptanalytic.events.v1`, `signals.v1`, `alerts.v1`, `market.ticks.v1`, `portfolio.orders.v1`
-- gRPC for: market data queries, derivative pricing, portfolio optimization
-- Protocol Buffers for schema evolution
+- gRPC on `:50051` for: market data queries, derivative pricing, portfolio optimization
+- HTTP on `:9090` for: `/health`, `/ready`, and `/metrics` (Prometheus)
+- Protocol Buffers (`proto/`) as the single source of truth for schema evolution
 
 ## Data Storage
 - **TimescaleDB**: Time-series data (signals, market ticks, backtest results, portfolio weights)
@@ -66,7 +67,7 @@ All services communicate via **Apache Kafka** (event streaming) and **gRPC** (sy
 - Version management for shared protobuf schemas
 
 ## Mitigation
-- Standardized Docker multi-stage builds for all services
+- Standardized Docker multi-stage builds with root build contexts for all services (allowing access to `proto/` and `db/migrations/`)
 - Shared `proto/` definitions with buf for schema management
 - OpenTelemetry instrumentation in all services
 - Common base images and security scanning
@@ -82,3 +83,4 @@ All services communicate via **Apache Kafka** (event streaming) and **gRPC** (sy
 - [Microservices Patterns](https://microservices.io/patterns/)
 - [Polyglot Persistence](https://martinfowler.com/bliki/PolyglotPersistence.html)
 - [ADR-002: Event Sourcing and CQRS](./ADR-002-event-sourcing.md)
+- [ADR-003: Contracts, Proto, and Migrations](./ADR-003-contracts-proto-and-migrations.md)
