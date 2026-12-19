@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: alerting-service
+  namespace: crypto-risk
+  labels:
+    release: prometheus
+    app: alerting-service
+spec:
+  selector:
+    matchLabels:
+      app: alerting-service
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+  namespaceSelector:
+    matchNames:
+      - crypto-risk

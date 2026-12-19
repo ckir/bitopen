@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/crypto-risk/alerting-service/internal/config"
+	"github.com/crypto-risk/alerting-service/internal/kafka"
+	"github.com/crypto-risk/alerting-service/internal/models"
+	"github.com/crypto-risk/alerting-service/internal/notifiers"
+	"github.com/crypto-risk/alerting-service/internal/rules"
+)
+
+var (
+	alertsTriggered = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "alerting_alerts_triggered_total",
+			Help: "Total number of alerts triggered",
+		},
+		[]string{"rule", "severity"},
+	)
+	alertsSent = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "alerting_notifications_sent_total",
+			Help: "Total number of notifications sent",
+		},
+		[]string{"notifier", "status"},
+	)
+	signalsProcessed = prometheus.NewCounter(
+		prometheus.CounterOpts{
+			Name: "alerting_signals_processed_total",
+			Help: "Total number of signals processed",
+		},
+	)
+	processingLatency = prometheus.NewHistogram(
+		prometheus.HistogramOpts{
+			Name:    "alerting_processing_latency_seconds",
+			Help:    "Signal processing latency in seconds",
+			Buckets: prometheus.DefBuckets,
+		},
+	)
+)
+
+func init() {
+	prometheus.MustRegister(alertsTriggered, alertsSent, signalsProcessed, processingLatency)
+}
+
+func main() {
+	flag.String("config", "", "Path to config file")
+	flag.Parse()
+
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("Failed to load config", "error", err)
+		os.Exit(1)
+	}
+
+	// Setup logger
+	logger := setupLogger(cfg.Logging)
+	slog.SetDefault(logger)
+
+	logger.Info("Starting Alerting Service",
+		"kafka_topic", cfg.Kafka.Topic,
+		"kafka_group", cfg.Kafka.GroupID,
+	)
+
+	// Create rule engine
+	ruleEngine, err := rules.NewRuleEngine(rules.DefaultRules())
+	if err != nil {
+		logger.Error("Failed to create rule engine", "error", err)
+		os.Exit(1)
+	}
+
+	// Create notifier registry
+	notifierReg := notifiers.NewNotifierRegistry()
+	for _, n := range notifiers.BuildNotifiers(models.NotifierConfig(cfg.Notifiers)) {
+		notifierReg.Register(n)
+		logger.Info("Registered notifier", "name", n.Name())
+	}
+
+	// Create signal consumer
+	consumer := kafka.NewSignalConsumer(
+		cfg.Kafka.Brokers,
+		cfg.Kafka.Topic,
+		cfg.Kafka.GroupID,
+		ruleEngine,
+		notifierReg,
+		logger,
+	)
+
+	// Start metrics server
+	go func() {
+		http.Handle(cfg.Metrics.Path, promhttp.Handler())
+		http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte("OK"))
+		})
+		http.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte("READY"))
+		})
+		addr := fmt.Sprintf(":%d", cfg.Metrics.Port)
+		logger.Info("Starting metrics server", "addr", addr)
+		if err := http.ListenAndServe(addr, nil); err != nil {
+			logger.Error("Metrics server failed", "error", err)
+		}
+	}()
+
+	// Run consumer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Handle shutdown signals
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		<-sigCh
+		logger.Info("Shutdown signal received")
+		cancel()
+	}()
+
+	// Process signals
+	err = consumer.Start(ctx)
+	if err != nil && err != context.Canceled {
+		logger.Error("Consumer error", "error", err)
+		os.Exit(1)
+	}
+
+	logger.Info("Alerting service stopped")
+}
+
+func setupLogger(logging config.LoggingConfig) *slog.Logger {
+	var level slog.Level
+	switch logging.Level {
+	case "debug":
+		level = slog.LevelDebug
+	case "info":
+		level = slog.LevelInfo
+	case "warn":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	default:
+		level = slog.LevelInfo
+	}
+
+	opts := &slog.HandlerOptions{
+		Level: level,
+	}
+
+	var handler slog.Handler
+	if logging.Format == "json" {
+		handler = slog.NewJSONHandler(os.Stdout, opts)
+	} else {
+		handler = slog.NewTextHandler(os.Stdout, opts)
+	}
+
+	return slog.New(handler)
+}
