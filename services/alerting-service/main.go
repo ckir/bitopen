@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -20,6 +22,7 @@ import (
 	"github.com/crypto-risk/alerting-service/internal/models"
 	"github.com/crypto-risk/alerting-service/internal/notifiers"
 	"github.com/crypto-risk/alerting-service/internal/rules"
+	"github.com/crypto-risk/alerting-service/internal/store"
 )
 
 var (
@@ -107,37 +110,80 @@ func main() {
 		logger.Info("Registered notifier", "name", n.Name())
 	}
 
+	// Run consumer context
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Optional alert store
+	var alertStore *store.AlertStore
+	if cfg.Database.URL != "" {
+		alertStore, err = store.NewAlertStore(ctx, cfg.Database.URL)
+		if err != nil {
+			logger.Error("Failed to connect to alert store", "error", err)
+			os.Exit(1)
+		}
+		defer alertStore.Close()
+		logger.Info("Connected to alert store")
+	}
+
+	// Create Kafka producers for alerts.v1 and signals.dlq.v1
+	alertProducer := kafka.NewAlertProducer(cfg.Kafka.Brokers, kafka.AlertsTopic)
+	dlqProducer := kafka.NewDLQProducer(cfg.Kafka.Brokers)
+
+	metricsHooks := kafka.MetricsHooks{
+		OnSignalProcessed: func() {
+			signalsProcessed.Inc()
+		},
+		OnAlertTriggered: func(rule, severity string) {
+			alertsTriggered.WithLabelValues(rule, severity).Inc()
+		},
+		OnNotificationSent: func(notifier, status string) {
+			alertsSent.WithLabelValues(notifier, status).Inc()
+		},
+		OnProcessingLatency: func(seconds float64) {
+			processingLatency.Observe(seconds)
+		},
+	}
+
 	// Create signal consumer
 	consumer := kafka.NewSignalConsumer(
 		cfg.Kafka.Brokers,
 		cfg.Kafka.Topic,
 		cfg.Kafka.GroupID,
+		cfg.Kafka.CommitInterval,
 		ruleEngine,
 		notifierReg,
+		alertProducer,
+		dlqProducer,
+		alertStore,
+		metricsHooks,
 		logger,
 	)
 
 	// Start metrics server
+	mux := http.NewServeMux()
+	mux.Handle(cfg.Metrics.Path, promhttp.Handler())
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("OK"))
+	})
+	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("READY"))
+	})
+
+	metricsSrv := &http.Server{
+		Addr:              fmt.Sprintf(":%d", cfg.Metrics.Port),
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
 	go func() {
-		http.Handle(cfg.Metrics.Path, promhttp.Handler())
-		http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			w.Write([]byte("OK"))
-		})
-		http.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			w.Write([]byte("READY"))
-		})
-		addr := fmt.Sprintf(":%d", cfg.Metrics.Port)
-		logger.Info("Starting metrics server", "addr", addr)
-		if err := http.ListenAndServe(addr, nil); err != nil {
+		logger.Info("Starting metrics server", "addr", metricsSrv.Addr)
+		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("Metrics server failed", "error", err)
 		}
 	}()
-
-	// Run consumer
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	// Handle shutdown signals
 	sigCh := make(chan os.Signal, 1)
@@ -151,9 +197,15 @@ func main() {
 
 	// Process signals
 	err = consumer.Start(ctx)
-	if err != nil && err != context.Canceled {
+	if err != nil && !errors.Is(err, context.Canceled) {
 		logger.Error("Consumer error", "error", err)
 		os.Exit(1)
+	}
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer shutdownCancel()
+	if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("Metrics server shutdown error", "error", err)
 	}
 
 	logger.Info("Alerting service stopped")

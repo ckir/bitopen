@@ -9,11 +9,16 @@ import (
 )
 
 type Config struct {
-	Kafka       KafkaConfig       `mapstructure:"kafka"`
-	Rules       RulesConfig       `mapstructure:"rules"`
-	Notifiers   models.NotifierConfig `mapstructure:"notifiers"`
-	Metrics     MetricsConfig     `mapstructure:"metrics"`
-	Logging     LoggingConfig     `mapstructure:"logging"`
+	Kafka     KafkaConfig           `mapstructure:"kafka"`
+	Rules     RulesConfig           `mapstructure:"rules"`
+	Notifiers models.NotifierConfig `mapstructure:"notifiers"`
+	Database  DatabaseConfig        `mapstructure:"database"`
+	Metrics   MetricsConfig         `mapstructure:"metrics"`
+	Logging   LoggingConfig         `mapstructure:"logging"`
+}
+
+type DatabaseConfig struct {
+	URL string `mapstructure:"url"`
 }
 
 type KafkaConfig struct {
@@ -78,6 +83,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("kafka.topic", "signals.v1")
 	v.SetDefault("kafka.group_id", "alerting-service")
 	v.SetDefault("kafka.commit_interval", "5s")
+
+	v.SetDefault("database.url", "")
 
 	v.SetDefault("metrics.port", 9090)
 	v.SetDefault("metrics.path", "/metrics")

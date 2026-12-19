@@ -168,27 +168,3 @@ kind: ServiceAccount
 metadata:
   name: alerting-service
   namespace: crypto-risk
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: alerting-service
-  namespace: crypto-risk
-rules:
-  - apiGroups: [""]
-    resources: ["pods", "configmaps", "secrets"]
-    verbs: ["get", "list", "watch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: alerting-service
-  namespace: crypto-risk
-subjects:
-  - kind: ServiceAccount
-    name: alerting-service
-    namespace: crypto-risk
-roleRef:
-  kind: Role
-  name: alerting-service
-  apiGroup: rbac.authorization.k8s.io
