@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package crypto_risk.v1;
+
+option go_package = "github.com/bitopen/crypto-risk/gen/go/crypto_risk/v1;cryptoriskv1";
+
+import "crypto_risk/v1/events.proto";
+import "google/protobuf/timestamp.proto";
+
+service MarketDataService {
+  rpc GetOHLCV(GetOHLCVRequest) returns (GetOHLCVResponse);
+  rpc GetTicks(GetTicksRequest) returns (GetTicksResponse);
+  rpc GetLatestTick(GetLatestTickRequest) returns (GetLatestTickResponse);
+  rpc ListSymbols(ListSymbolsRequest) returns (ListSymbolsResponse);
+}
+
+message OHLCVBar {
+  string symbol = 1;
+  string exchange = 2;
+  google.protobuf.Timestamp timestamp = 3;
+  double open = 4;
+  double high = 5;
+  double low = 6;
+  double close = 7;
+  double volume = 8;
+}
+
+message GetOHLCVRequest {
+  string symbol = 1;
+  string exchange = 2;
+  string interval = 3;
+  google.protobuf.Timestamp start_time = 4;
+  google.protobuf.Timestamp end_time = 5;
+  int32 limit = 6;
+}
+
+message GetOHLCVResponse {
+  repeated OHLCVBar bars = 1;
+}
+
+message GetTicksRequest {
+  string symbol = 1;
+  string exchange = 2;
+  google.protobuf.Timestamp start_time = 3;
+  google.protobuf.Timestamp end_time = 4;
+  int32 limit = 5;
+}
+
+message GetTicksResponse {
+  repeated MarketTick ticks = 1;
+}
+
+message GetLatestTickRequest {
+  string symbol = 1;
+  string exchange = 2;
+}
+
+message GetLatestTickResponse {
+  MarketTick tick = 1;
+}
+
+message ListSymbolsRequest {
+  string exchange = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListSymbolsResponse {
+  repeated string symbols = 1;
+  string next_page_token = 2;
+}

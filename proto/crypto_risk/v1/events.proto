@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package crypto_risk.v1;
+
+option go_package = "github.com/bitopen/crypto-risk/gen/go/crypto_risk/v1;cryptoriskv1";
+
+import "crypto_risk/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+message CryptanalyticEvent {
+  string event_id = 1;
+  Source source = 2;
+  string title = 3;
+  string summary = 4;
+  string url = 5;
+  google.protobuf.Timestamp published_at = 6;
+  Curve target_curve = 7;
+  ClaimType claim_type = 8;
+  optional double claimed_constant = 9;
+  optional double previous_constant = 10;
+  double credibility_score = 11;
+  map<string, string> metadata = 12;
+}
+
+message Signal {
+  string signal_id = 1;
+  google.protobuf.Timestamp timestamp = 2;
+  Curve curve = 3;
+  double break_prob_1y = 4;
+  double break_prob_5y = 5;
+  optional double expected_constant = 6;
+  double confidence = 7;
+  repeated string evidence_ids = 8;
+  string model_version = 9;
+}
+
+message Alert {
+  string alert_id = 1;
+  string rule_id = 2;
+  string rule_name = 3;
+  string severity = 4;
+  Signal signal = 5;
+  google.protobuf.Timestamp fired_at = 6;
+  string message = 7;
+}
+
+message MarketTick {
+  string symbol = 1;
+  string exchange = 2;
+  google.protobuf.Timestamp timestamp = 3;
+  optional double bid = 4;
+  optional double ask = 5;
+  double last = 6;
+  double volume = 7;
+  optional double open_interest = 8;
+}

@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package crypto_risk.v1;
+
+option go_package = "github.com/bitopen/crypto-risk/gen/go/crypto_risk/v1;cryptoriskv1";
+
+import "crypto_risk/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+service AlertRuleService {
+  rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse);
+  rpc ListRules(ListRulesRequest) returns (ListRulesResponse);
+  rpc GetRule(GetRuleRequest) returns (GetRuleResponse);
+  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
+}
+
+message AlertRule {
+  string rule_id = 1;
+  string name = 2;
+  Curve curve = 3;
+  double threshold_1y = 4;
+  double threshold_5y = 5;
+  string severity = 6;
+  bool enabled = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message CreateRuleRequest {
+  string name = 1;
+  Curve curve = 2;
+  double threshold_1y = 3;
+  double threshold_5y = 4;
+  string severity = 5;
+  bool enabled = 6;
+}
+
+message CreateRuleResponse {
+  AlertRule rule = 1;
+}
+
+message ListRulesRequest {
+  Curve curve = 1;
+  bool enabled_only = 2;
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListRulesResponse {
+  repeated AlertRule rules = 1;
+  string next_page_token = 2;
+}
+
+message GetRuleRequest {
+  string rule_id = 1;
+}
+
+message GetRuleResponse {
+  AlertRule rule = 1;
+}
+
+message DeleteRuleRequest {
+  string rule_id = 1;
+}
+
+message DeleteRuleResponse {
+  bool deleted = 1;
+}

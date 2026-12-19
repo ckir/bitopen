@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package crypto_risk.v1;
+
+option go_package = "github.com/bitopen/crypto-risk/gen/go/crypto_risk/v1;cryptoriskv1";
+
+import "crypto_risk/v1/common.proto";
+
+service PortfolioService {
+  rpc Optimize(OptimizeRequest) returns (OptimizeResponse);
+  rpc EstimateBetas(EstimateBetasRequest) returns (EstimateBetasResponse);
+  rpc ComputeHedge(ComputeHedgeRequest) returns (ComputeHedgeResponse);
+}
+
+message AssetPosition {
+  string symbol = 1;
+  double weight = 2;
+  double expected_return = 3;
+  double volatility = 4;
+}
+
+message OptimizeRequest {
+  repeated string symbols = 1;
+  Curve curve = 2;
+  double risk_aversion = 3;
+  double max_weight = 4;
+  double min_weight = 5;
+}
+
+message OptimizeResponse {
+  repeated AssetPosition positions = 1;
+  double expected_portfolio_return = 2;
+  double expected_portfolio_volatility = 3;
+  double sharpe_ratio = 4;
+}
+
+message EstimateBetasRequest {
+  repeated string symbols = 1;
+  Curve curve = 2;
+  int32 lookback_days = 3;
+}
+
+message AssetBeta {
+  string symbol = 1;
+  double beta = 2;
+  double r_squared = 3;
+}
+
+message EstimateBetasResponse {
+  repeated AssetBeta betas = 1;
+}
+
+message ComputeHedgeRequest {
+  repeated AssetPosition current_positions = 1;
+  Curve curve = 2;
+  double target_beta = 3;
+}
+
+message HedgeTrade {
+  string symbol = 1;
+  double delta_weight = 2;
+}
+
+message ComputeHedgeResponse {
+  repeated HedgeTrade trades = 1;
+  double residual_beta = 2;
+}

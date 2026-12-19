@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package crypto_risk.v1;
+
+option go_package = "github.com/bitopen/crypto-risk/gen/go/crypto_risk/v1;cryptoriskv1";
+
+import "crypto_risk/v1/common.proto";
+
+service PricingService {
+  rpc PriceDigitalOption(PriceDigitalOptionRequest) returns (PriceDigitalOptionResponse);
+  rpc PriceCatBond(PriceCatBondRequest) returns (PriceCatBondResponse);
+  rpc PriceVarianceSwap(PriceVarianceSwapRequest) returns (PriceVarianceSwapResponse);
+}
+
+message PriceDigitalOptionRequest {
+  Curve curve = 1;
+  double notional = 2;
+  double horizon_years = 3;
+  double risk_free_rate = 4;
+  double hazard_rate = 5;
+}
+
+message PriceDigitalOptionResponse {
+  double price = 1;
+  double delta = 2;
+  double expected_payoff = 3;
+}
+
+message PriceCatBondRequest {
+  Curve curve = 1;
+  double principal = 2;
+  double coupon_rate = 3;
+  double maturity_years = 4;
+  double risk_free_rate = 5;
+  double hazard_rate = 6;
+}
+
+message PriceCatBondResponse {
+  double price = 1;
+  double yield_to_maturity = 2;
+  double expected_loss = 3;
+}
+
+message PriceVarianceSwapRequest {
+  Curve curve = 1;
+  double notional = 2;
+  double strike_variance = 3;
+  double horizon_years = 4;
+  double realized_variance = 5;
+}
+
+message PriceVarianceSwapResponse {
+  double fair_strike = 1;
+  double mark_to_market = 2;
+}

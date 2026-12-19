@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package crypto_risk.v1;
+
+option go_package = "github.com/bitopen/crypto-risk/gen/go/crypto_risk/v1;cryptoriskv1";
+
+import "crypto_risk/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+service BacktestService {
+  rpc RunBacktest(RunBacktestRequest) returns (RunBacktestResponse);
+  rpc GetBacktestResult(GetBacktestResultRequest) returns (GetBacktestResultResponse);
+}
+
+message RunBacktestRequest {
+  Curve curve = 1;
+  repeated string symbols = 2;
+  google.protobuf.Timestamp start_time = 3;
+  google.protobuf.Timestamp end_time = 4;
+  double initial_capital = 5;
+  string strategy_name = 6;
+  map<string, string> parameters = 7;
+}
+
+message RunBacktestResponse {
+  string backtest_id = 1;
+  string status = 2;
+}
+
+message GetBacktestResultRequest {
+  string backtest_id = 1;
+}
+
+message BacktestMetrics {
+  double total_return = 1;
+  double annualized_return = 2;
+  double sharpe_ratio = 3;
+  double max_drawdown = 4;
+  int32 total_trades = 5;
+}
+
+message GetBacktestResultResponse {
+  string backtest_id = 1;
+  string status = 2;
+  BacktestMetrics metrics = 3;
+  google.protobuf.Timestamp completed_at = 4;
+}

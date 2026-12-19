@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package crypto_risk.v1;
+
+option go_package = "github.com/bitopen/crypto-risk/gen/go/crypto_risk/v1;cryptoriskv1";
+
+import "crypto_risk/v1/common.proto";
+import "crypto_risk/v1/events.proto";
+import "google/protobuf/timestamp.proto";
+
+service SignalQueryService {
+  rpc GetLatestSignal(GetLatestSignalRequest) returns (GetLatestSignalResponse);
+  rpc ListSignalHistory(ListSignalHistoryRequest) returns (ListSignalHistoryResponse);
+}
+
+message GetLatestSignalRequest {
+  Curve curve = 1;
+}
+
+message GetLatestSignalResponse {
+  Signal signal = 1;
+}
+
+message ListSignalHistoryRequest {
+  Curve curve = 1;
+  google.protobuf.Timestamp start_time = 2;
+  google.protobuf.Timestamp end_time = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListSignalHistoryResponse {
+  repeated Signal signals = 1;
+  string next_page_token = 2;
+}

@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package crypto_risk.v1;
+
+option go_package = "github.com/bitopen/crypto-risk/gen/go/crypto_risk/v1;cryptoriskv1";
+
+enum Curve {
+  CURVE_UNSPECIFIED = 0;
+  CURVE_SECP256K1 = 1;
+  CURVE_P256 = 2;
+  CURVE_P384 = 3;
+  CURVE_P521 = 4;
+  CURVE_ED25519 = 5;
+  CURVE_ED448 = 6;
+}
+
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  SOURCE_ARXIV = 1;
+  SOURCE_EPRINT = 2;
+  SOURCE_NIST = 3;
+  SOURCE_GITHUB = 4;
+  SOURCE_TWITTER = 5;
+}
+
+enum ClaimType {
+  CLAIM_TYPE_UNSPECIFIED = 0;
+  BOUND_IMPROVEMENT = 1;
+  PRACTICAL_ATTACK = 2;
+  THEORETICAL_BREAK = 3;
+  SIDE_CHANNEL = 4;
+  IMPLEMENTATION_FLAW = 5;
+  QUANTUM_ALGORITHM = 6;
+  NIST_MILESTONE = 7;
+  OTHER = 8;
+}
