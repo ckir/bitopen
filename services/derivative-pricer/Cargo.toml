@@ -1,0 +1,28 @@
+[package]
+name = "derivative-pricer"
+version = "0.1.0"
+edition = "2021"
+description = "Monte Carlo and analytical pricing for cryptographic break derivatives"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rand = "0.8"
+rand_distr = "0.4"
+sobol = "1.0"
+thiserror = "1.0"
+pyo3 = { version = "0.21", features = ["extension-module"] }
+numpy = "0.21"
+
+[dev-dependencies]
+approx = "0.5"
+statrs = "0.16"
+
+[lib]
+name = "derivative_pricer"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+codegen-units = 1

@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: derivative-pricer
+  namespace: crypto-risk
+  labels:
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: derivative-pricer
+  endpoints:
+  - port: metrics
+    interval: 30s
+    path: /metrics
+  namespaceSelector:
+    matchNames:
+    - crypto-risk
