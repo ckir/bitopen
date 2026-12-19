@@ -1,4 +1,5 @@
 import { GraphQLContext } from '../context';
+import { auditMutation, requireRole } from '../auth/rbac';
 
 export const mutationResolvers = {
   Mutation: {
@@ -7,11 +8,8 @@ export const mutationResolvers = {
       { input }: { input: any },
       context: GraphQLContext
     ) => {
-      // Require authentication
-      if (!context.user) {
-        throw new Error('Authentication required');
-      }
-
+      const user = requireRole(context, ['admin']);
+      auditMutation(user.id, 'createAlertRule', input);
       return context.grpcClients.alertingService.createRule(input);
     },
 
@@ -20,10 +18,8 @@ export const mutationResolvers = {
       { input }: { input: any },
       context: GraphQLContext
     ) => {
-      if (!context.user) {
-        throw new Error('Authentication required');
-      }
-
+      const user = requireRole(context, ['researcher', 'admin']);
+      auditMutation(user.id, 'runBacktest', input);
       return context.grpcClients.backtestService.runBacktest(input);
     },
 
@@ -32,10 +28,8 @@ export const mutationResolvers = {
       { input }: { input: any },
       context: GraphQLContext
     ) => {
-      if (!context.user) {
-        throw new Error('Authentication required');
-      }
-
+      const user = requireRole(context, ['researcher', 'admin']);
+      auditMutation(user.id, 'optimizePortfolio', input);
       return context.grpcClients.portfolioService.optimize(input);
     },
   },

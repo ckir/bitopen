@@ -1,5 +1,25 @@
 import { Cluster, Redis } from 'ioredis';
 
+const RATE_LIMIT_LUA_SCRIPT = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local windowStart = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local ttlSec = tonumber(ARGV[4])
+local member = ARGV[5]
+
+redis.call('ZREMRANGEBYSCORE', key, 0, windowStart)
+local current = tonumber(redis.call('ZCARD', key))
+
+if current < limit then
+  redis.call('ZADD', key, now, member)
+  redis.call('EXPIRE', key, ttlSec)
+  return {1, limit - current - 1}
+else
+  return {0, 0}
+end
+`;
+
 export class RateLimiter {
   constructor(
     private redis: Redis | Cluster,
@@ -10,18 +30,26 @@ export class RateLimiter {
   async check(key: string): Promise<{ allowed: boolean; remaining: number; resetMs: number }> {
     const now = Date.now();
     const windowStart = now - this.windowMs;
+    const ttlSec = Math.ceil(this.windowMs / 1000);
+    const member = `${now}-${Math.random()}`;
 
-    const multi = this.redis.multi();
-    multi.zremrangebyscore(key, 0, windowStart);
-    multi.zcard(key);
-    multi.zadd(key, now, `${now}-${Math.random()}`);
-    multi.expire(key, Math.ceil(this.windowMs / 1000));
-    const results = await multi.exec();
+    const result = (await this.redis.eval(
+      RATE_LIMIT_LUA_SCRIPT,
+      1,
+      key,
+      now.toString(),
+      windowStart.toString(),
+      this.limit.toString(),
+      ttlSec.toString(),
+      member
+    )) as [number, number];
 
-    const current = (results?.[1]?.[1] as number) || 0;
+    const allowed = result[0] === 1;
+    const remaining = Math.max(0, result[1] ?? 0);
+
     return {
-      allowed: current < this.limit,
-      remaining: Math.max(0, this.limit - current),
+      allowed,
+      remaining,
       resetMs: now + this.windowMs,
     };
   }
@@ -46,10 +74,10 @@ export class RateLimiter {
 
 export function createRateLimitMiddleware(rateLimiter: RateLimiter) {
   return async (req: any, res: any, next: any) => {
-    const key = `ratelimit:${req.ip}:${req.path}`;
+    const key = `ratelimit:${req.user?.id ?? req.ip}`;
     const result = await rateLimiter.check(key);
 
-    res.setHeader('X-RateLimit-Limit', rateLimiter['limit']);
+    res.setHeader('X-RateLimit-Limit', rateLimiter['limit'] ?? 100);
     res.setHeader('X-RateLimit-Remaining', result.remaining);
     res.setHeader('X-RateLimit-Reset', Math.ceil(result.resetMs / 1000));
 

@@ -182,7 +182,13 @@ export function createDeps(
     factories.createRateLimiter ?? ((r) => new RateLimiter(r, 100, 60000))
   )(redis);
   const jwtVerifier = (
-    factories.createJWTVerifier ?? ((e) => new JWTVerifier(e.JWT_SECRET || 'secret'))
+    factories.createJWTVerifier ??
+    ((e) => {
+      if (!e.JWT_SECRET) {
+        throw new Error('JWT_SECRET environment variable is required');
+      }
+      return new JWTVerifier(e.JWT_SECRET);
+    })
   )(env);
   const grpcClients = (factories.createGRPCClients ?? createDefaultGRPCClients)();
 

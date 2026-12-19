@@ -33,7 +33,7 @@ describe('AppDeps lifecycle', () => {
       createKafkaConsumer,
     };
 
-    const deps = createDeps({}, factories);
+    const deps = createDeps({ JWT_SECRET: 'a-very-secure-secret-key-at-least-32-bytes!' }, factories);
     const server = await createTestServer();
 
     try {
@@ -65,7 +65,9 @@ describe('AppDeps lifecycle', () => {
       disconnect: jest.fn().mockResolvedValue(undefined),
     } as any;
 
-    const deps = createDeps({}, {
+    const deps = createDeps(
+      { JWT_SECRET: 'a-very-secure-secret-key-at-least-32-bytes!' },
+      {
       createRedis: () => mockRedis,
       createKafkaConsumer: () => mockConsumer,
     });

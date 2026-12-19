@@ -31,13 +31,15 @@ export async function executeQuery(
     query,
     variables,
   }, {
-    contextValue: contextValue || createMockContext(),
+    contextValue: contextValue || createMockContext({ id: 'test-user', roles: ['admin'] }),
   });
 }
 
-export function createMockContext(user?: { id: string; roles: string[] }): GraphQLContext {
+export function createMockContext(
+  user: { id: string; roles: string[] } | null = { id: 'test-user', roles: ['admin'] }
+): GraphQLContext {
   return {
-    user,
+    user: user ?? undefined,
     redis: {
       multi: jest.fn().mockReturnThis(),
       zremrangebyscore: jest.fn().mockReturnThis(),

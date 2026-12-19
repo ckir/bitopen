@@ -142,7 +142,7 @@ describe('Portfolio Optimization', () => {
     `;
     
     // Create context with authenticated user
-    const authContext = createMockContext({ id: 'user-1', roles: ['trader'] });
+    const authContext = createMockContext({ id: 'user-1', roles: ['researcher'] });
     
     const result = await server.executeOperation({
       query: mutation,

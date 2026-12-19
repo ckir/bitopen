@@ -129,7 +129,6 @@ export const schema = gql`
     latestSignal(curve: String!): Signal
     signalHistory(curve: String!, limit: Int, before: DateTime): SignalConnection!
     backtestResults(strategyId: ID!): BacktestResult
-    portfolioOptimization(input: PortfolioInput!): PortfolioOutput!
     derivativePrice(input: DerivativeInput!): DerivativePrice!
   }
 
