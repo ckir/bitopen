@@ -15,7 +15,6 @@ import (
 
 type SlackNotifier struct {
 	BaseNotifier
-	client    *slack.Client
 	webhookURL string
 	channel   string
 	username  string
@@ -24,20 +23,9 @@ type SlackNotifier struct {
 
 func NewSlackNotifier(config models.SlackConfig) *SlackNotifier {
 	base := NewBaseNotifier("slack", config.Enabled, []string{"warning", "critical"})
-	
-	var client *slack.Client
-	if config.WebhookURL == "" {
-		// Use bot token if provided via environment
-		// For now, we'll use webhook only
-		client = nil
-	} else {
-		// Webhook doesn't need a client
-		client = nil
-	}
 
 	return &SlackNotifier{
 		BaseNotifier: base,
-		client:       client,
 		webhookURL:   config.WebhookURL,
 		channel:      config.Channel,
 		username:     config.Username,
