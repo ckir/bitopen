@@ -134,12 +134,12 @@ class MarketDataProvider:
         )
 
     def _load_market_data(self):
-        """Load market data from TimescaleDB `market_ticks_1m` table."""
+        """Load market data from TimescaleDB `market_ticks_1m` view (falling back to `market_ticks`)."""
         engine = create_engine(self.config.timescaledb_url)
-        query = text(
+        mv_query = text(
             """
             SELECT
-                timestamp,
+                bucket AS timestamp,
                 symbol,
                 open,
                 high,
@@ -147,11 +147,29 @@ class MarketDataProvider:
                 close,
                 volume
             FROM market_ticks_1m
+            ORDER BY bucket ASC
+            """
+        )
+        raw_query = text(
+            """
+            SELECT
+                timestamp,
+                symbol,
+                last AS open,
+                last AS high,
+                last AS low,
+                last AS close,
+                volume
+            FROM market_ticks
             ORDER BY timestamp ASC
             """
         )
-        with engine.connect() as conn:
-            rows = conn.execute(query).mappings().all()
+        try:
+            with engine.connect() as conn:
+                rows = conn.execute(mv_query).mappings().all()
+        except Exception:
+            with engine.connect() as conn:
+                rows = conn.execute(raw_query).mappings().all()
 
         if not rows:
             self._market_cache = pd.DataFrame(

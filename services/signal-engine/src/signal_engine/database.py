@@ -126,7 +126,7 @@ class SignalDatabase:
             row = await conn.fetchrow("""
                 SELECT * FROM signals
                 WHERE curve = $1
-                ORDER BY timestamp DESC
+                ORDER BY timestamp DESC, signal_id DESC
                 LIMIT 1
             """, curve)
             return dict(row) if row else None

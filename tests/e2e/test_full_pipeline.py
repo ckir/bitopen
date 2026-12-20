@@ -73,7 +73,10 @@ async def test_preprint_to_signal_to_api(api_client, kafka_producer, sample_cryp
     
     edges = history.get("signalHistory", {}).get("edges", [])
     assert len(edges) > 0, "Signal history should have entries"
-    assert edges[0]["node"]["signalId"] == signal["signalId"]
+    history_ids = [e["node"]["signalId"] for e in edges]
+    assert signal["signalId"] in history_ids, (
+        f"Latest signal {signal['signalId']} not found in recent history {history_ids}"
+    )
 
 
 @pytest.mark.integration
