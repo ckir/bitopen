@@ -51,6 +51,7 @@ services:
   kafka-topics:
     image: confluentinc/cp-kafka:7.5.0
     container_name: crypto-risk-kafka-topics
+    restart: "no"
     depends_on:
       kafka:
         condition: service_healthy
@@ -144,6 +145,7 @@ services:
   minio-init:
     image: python:3.11-slim
     container_name: crypto-risk-minio-init
+    restart: "no"
     depends_on:
       minio:
         condition: service_healthy
@@ -306,6 +308,8 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-topics:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
 
@@ -365,6 +369,8 @@ services:
     depends_on:
       minio:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
 
