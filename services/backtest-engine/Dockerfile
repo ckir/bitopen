@@ -9,10 +9,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ && rm -
 # Copy dependency files and source code before installing
 COPY services/backtest-engine/pyproject.toml ./
 COPY services/backtest-engine/src/ ./src/
-COPY gen/python/src/ ./gen/python/src/
+COPY gen/python ./gen/python
 
-# Install dependencies and package
-RUN pip install --no-cache-dir --break-system-packages .
+# Install dependencies, package, and generated proto bindings
+RUN pip install --no-cache-dir --break-system-packages . ./gen/python
 
 # Runtime stage
 FROM python:3.11-slim
