@@ -58,7 +58,9 @@ services:
     entrypoint: >
       /bin/bash -c "
       kafka-topics --create --if-not-exists --topic cryptanalytic.events.v1 --partitions 12 --replication-factor 1 --bootstrap-server kafka:29092 --config retention.ms=604800000 --config cleanup.policy=delete --config min.insync.replicas=1 --config segment.bytes=1073741824 &&
+      kafka-topics --create --if-not-exists --topic cryptanalytic.events.dlq.v1 --partitions 6 --replication-factor 1 --bootstrap-server kafka:29092 --config retention.ms=604800000 --config cleanup.policy=delete --config min.insync.replicas=1 &&
       kafka-topics --create --if-not-exists --topic signals.v1 --partitions 12 --replication-factor 1 --bootstrap-server kafka:29092 --config retention.ms=2592000000 --config cleanup.policy=delete --config min.insync.replicas=1 --config segment.bytes=1073741824 &&
+      kafka-topics --create --if-not-exists --topic signals.dlq.v1 --partitions 6 --replication-factor 1 --bootstrap-server kafka:29092 --config retention.ms=2592000000 --config cleanup.policy=delete --config min.insync.replicas=1 &&
       kafka-topics --create --if-not-exists --topic market.ticks.v1 --partitions 24 --replication-factor 1 --bootstrap-server kafka:29092 --config retention.ms=604800000 --config cleanup.policy=delete --config min.insync.replicas=1 --config segment.bytes=1073741824 &&
       kafka-topics --create --if-not-exists --topic alerts.v1 --partitions 6 --replication-factor 1 --bootstrap-server kafka:29092 --config retention.ms=2592000000 --config cleanup.policy=delete --config min.insync.replicas=1 --config segment.bytes=1073741824 &&
       kafka-topics --create --if-not-exists --topic backtest.jobs.v1 --partitions 6 --replication-factor 1 --bootstrap-server kafka:29092 --config retention.ms=86400000 --config cleanup.policy=delete --config min.insync.replicas=1 &&
@@ -244,6 +246,8 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-topics:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       migrate:
@@ -285,6 +289,7 @@ services:
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
       - DATABASE_URL=postgresql://crypto_risk:${POSTGRES_PASSWORD:-dev-postgres-password-change-me}@timescaledb:5432/crypto_risk
+      - TIMESCALEDB_URL=postgresql://crypto_risk:${POSTGRES_PASSWORD:-dev-postgres-password-change-me}@timescaledb:5432/crypto_risk
       - MINIO_ENDPOINT=http://minio:9000
       - MINIO_ACCESS_KEY=minioadmin
       - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:-dev-minio-password-change-me}
@@ -398,6 +403,8 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-topics:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       migrate:
