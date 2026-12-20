@@ -96,7 +96,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pytest pytest-asyncio pytest-timeout "gql[aiohttp,websockets]" aiokafka PyJWT numpy pandas
-          python -m pip install -e gen/python
+          python -m pip install -e gen/python -e services/research-api
       - name: Start stack
         run: docker compose up -d --wait
       - name: Run E2E integration tests

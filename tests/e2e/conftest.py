@@ -33,8 +33,8 @@ from crypto_risk.v1 import common_pb2, events_pb2
 BASE_URL = os.environ.get("E2E_BASE_URL", "http://localhost:8080")
 WS_URL = os.environ.get("E2E_WS_URL", "ws://localhost:8080")
 KAFKA_BOOTSTRAP = os.environ.get("E2E_KAFKA_BOOTSTRAP", "localhost:9092")
-DATABASE_URL = os.environ.get("E2E_DATABASE_URL", "postgresql://crypto_risk:crypto_risk@localhost:5432/crypto_risk")
-JWT_SECRET = os.environ.get("E2E_JWT_SECRET") or os.environ.get("JWT_SECRET") or "e2e-test-jwt-secret-key-at-least-32-bytes!"
+DATABASE_URL = os.environ.get("E2E_DATABASE_URL", "postgresql://crypto_risk:dev-postgres-password-change-me@localhost:5432/crypto_risk")
+JWT_SECRET = os.environ.get("E2E_JWT_SECRET") or os.environ.get("JWT_SECRET") or "dev-jwt-secret-change-me-minimum-32-characters"
 JWT_ISSUER = os.environ.get("JWT_ISSUER", "crypto-risk-platform")
 JWT_AUDIENCE = os.environ.get("JWT_AUDIENCE", "crypto-risk-api")
 PROTO_HEADERS = [("content-type", b"application/x-protobuf")]
@@ -73,8 +73,8 @@ def build_cryptanalytic_event_proto(event: dict) -> bytes:
     }
     claim_map = {
         "bound_improvement": common_pb2.CLAIM_TYPE_BOUND_IMPROVEMENT,
-        "new_attack": common_pb2.CLAIM_TYPE_NEW_ATTACK,
-        "standard_update": common_pb2.CLAIM_TYPE_STANDARD_UPDATE,
+        "new_attack": common_pb2.CLAIM_TYPE_PRACTICAL_ATTACK,
+        "standard_update": common_pb2.CLAIM_TYPE_NIST_MILESTONE,
     }
     curves = event.get("curves", ["secp256k1"])
     curve_name = curves[0] if curves else "secp256k1"
@@ -116,14 +116,6 @@ def build_signal_proto(signal: dict) -> bytes:
         timestamp=ts,
     )
     return pb.SerializeToString()
-
-
-@pytest.fixture(scope="session")
-def event_loop() -> Generator:
-    """Create event loop for async tests."""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
 
 
 @pytest.fixture(scope="session")
@@ -186,25 +178,22 @@ def _make_api_client(token: str) -> Client:
 async def api_client(jwt_tokens: dict[str, str]) -> AsyncGenerator:
     """Create GraphQL client for API gateway (admin role)."""
     token = os.environ.get("E2E_JWT_TOKEN") or jwt_tokens["admin"]
-    client = _make_api_client(token)
-    yield client
-    await client.transport.close()
+    async with _make_api_client(token) as session:
+        yield session
 
 
 @pytest.fixture(scope="session")
 async def researcher_api_client(jwt_tokens: dict[str, str]) -> AsyncGenerator:
     """Create GraphQL client for API gateway (researcher role)."""
-    client = _make_api_client(jwt_tokens["researcher"])
-    yield client
-    await client.transport.close()
+    async with _make_api_client(jwt_tokens["researcher"]) as session:
+        yield session
 
 
 @pytest.fixture(scope="session")
 async def viewer_api_client(jwt_tokens: dict[str, str]) -> AsyncGenerator:
     """Create GraphQL client for API gateway (viewer role)."""
-    client = _make_api_client(jwt_tokens["viewer"])
-    yield client
-    await client.transport.close()
+    async with _make_api_client(jwt_tokens["viewer"]) as session:
+        yield session
 
 
 @pytest.fixture(scope="session")
