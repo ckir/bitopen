@@ -421,7 +421,8 @@ async def wait_for_job(client: Client, job_id: str, timeout: int = 60, poll_inte
     """Poll for backtest job completion."""
     for _ in range(timeout // poll_interval):
         result = await client.execute(BACKTEST_RESULTS_QUERY, variable_values={"strategyId": job_id})
-        if result.get("backtestResults") and result["backtestResults"].get("jobId"):
-            return result["backtestResults"]
+        bt = result.get("backtestResults")
+        if bt and bt.get("jobId") and bt.get("sharpeRatio") is not None:
+            return bt
         await asyncio.sleep(poll_interval)
     raise TimeoutError(f"Job {job_id} did not complete within {timeout}s")

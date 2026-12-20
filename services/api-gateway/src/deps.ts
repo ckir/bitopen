@@ -6,6 +6,26 @@ import { JWTVerifier } from './auth/jwt';
 import { GraphQLContext } from './context';
 import { createUpstreamClients, UpstreamClients } from './upstream/clients';
 import { Alert, Signal } from './gen/crypto_risk/v1/events';
+import { Curve } from './gen/crypto_risk/v1/common';
+
+function fromProtoCurve(curve: Curve): string {
+  switch (curve) {
+    case Curve.CURVE_SECP256K1:
+      return 'secp256k1';
+    case Curve.CURVE_P256:
+      return 'P-256';
+    case Curve.CURVE_P384:
+      return 'P-384';
+    case Curve.CURVE_P521:
+      return 'P-521';
+    case Curve.CURVE_ED25519:
+      return 'Ed25519';
+    case Curve.CURVE_ED448:
+      return 'Ed448';
+    default:
+      return 'unknown';
+  }
+}
 
 export interface AppDeps {
   redis: Redis | Cluster;
@@ -53,7 +73,21 @@ export async function startKafkaConsumer(consumer: Consumer, pubsub: PubSub): Pr
 
         if (topic === 'signals.v1') {
           const decoded = Signal.decode(message.value);
-          pubsub.publish('SIGNAL_UPDATE', { signalUpdates: decoded });
+          pubsub.publish('SIGNAL_UPDATE', {
+            signalUpdates: {
+              signalId: decoded.signalId,
+              curve: fromProtoCurve(decoded.curve),
+              breakProb1y: decoded.breakProb1y,
+              breakProb5y: decoded.breakProb5y,
+              expectedConstant: decoded.expectedConstant,
+              confidence: decoded.confidence,
+              evidenceIds: decoded.evidenceIds,
+              modelVersion: decoded.modelVersion,
+              timestamp: decoded.timestamp
+                ? decoded.timestamp.toISOString()
+                : new Date().toISOString(),
+            },
+          });
         } else if (topic === 'alerts.v1') {
           const decoded = Alert.decode(message.value);
           pubsub.publish('ALERT_UPDATE', { alertUpdates: decoded });

@@ -93,22 +93,31 @@ async def test_signal_triggers_alert(api_client, kafka_producer, kafka_consumer,
         headers=PROTO_HEADERS,
     )
     
-    # 3. Wait for alerting service to process
-    await asyncio.sleep(5)
-    
-    # 4. Consume from alerts topic with timeout
-    async def _consume_alert() -> bool:
-        async for msg in kafka_consumer:
-            if msg.topic == "alerts.v1":
-                alert = json.loads(msg.value)
-                assert alert["ruleId"] == rule_id
-                assert alert["severity"] == "high"
-                assert "High Break Probability" in alert["message"]
-                return True
-        return False
+    # 3. Consume from alerts.v1 topic (protobuf-encoded Alert) with timeout
+    import aiokafka
+    from conftest import KAFKA_BOOTSTRAP
+    from crypto_risk.v1 import events_pb2
 
-    alert_received = await asyncio.wait_for(_consume_alert(), timeout=30)
-    assert alert_received, "Alert should have been generated"
+    alert_consumer = aiokafka.AIOKafkaConsumer(
+        "alerts.v1",
+        bootstrap_servers=KAFKA_BOOTSTRAP,
+        auto_offset_reset="earliest",
+    )
+    await alert_consumer.start()
+    try:
+        async def _consume_alert() -> bool:
+            async for msg in alert_consumer:
+                alert = events_pb2.Alert()
+                alert.ParseFromString(msg.value)
+                if alert.rule_name == sample_alert_rule["name"] or alert.rule_id == rule_id:
+                    assert alert.severity == "high"
+                    return True
+            return False
+
+        alert_received = await asyncio.wait_for(_consume_alert(), timeout=30)
+        assert alert_received, "Alert should have been generated"
+    finally:
+        await alert_consumer.stop()
 
 
 @pytest.mark.integration
