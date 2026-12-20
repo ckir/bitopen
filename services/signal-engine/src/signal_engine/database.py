@@ -1,6 +1,6 @@
 """TimescaleDB database operations for signal engine."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
 from typing import Any
@@ -12,6 +12,16 @@ from signal_engine.config import settings
 from signal_engine.models import Curve, Signal
 
 logger = logging.getLogger(__name__)
+
+
+def _to_datetime(ts: int | float | datetime) -> datetime:
+    """Convert an epoch timestamp (seconds or milliseconds) or datetime to UTC datetime."""
+    if isinstance(ts, datetime):
+        return ts
+    val = float(ts)
+    while val > 1e11:
+        val /= 1000.0
+    return datetime.fromtimestamp(val, tz=timezone.utc)
 
 
 class SignalDatabase:
@@ -56,7 +66,7 @@ class SignalDatabase:
                         ON CONFLICT (signal_id, timestamp) DO NOTHING
                         """,
                         signal.signal_id,
-                        signal.timestamp,
+                        _to_datetime(signal.timestamp),
                         signal.curve.value,
                         signal.break_prob_1y,
                         signal.break_prob_5y,
@@ -67,20 +77,18 @@ class SignalDatabase:
                         json.dumps(signal.metadata),
                     )
 
-                for curve, (log_odds, probability, updated_at) in posteriors.items():
+                for curve, (log_odds, _probability, updated_at) in posteriors.items():
                     await conn.execute(
                         """
-                        INSERT INTO curve_posteriors (curve, log_odds, probability, updated_at)
-                        VALUES ($1, $2, $3, $4)
+                        INSERT INTO curve_posteriors (curve, log_odds, updated_at)
+                        VALUES ($1, $2, $3)
                         ON CONFLICT (curve) DO UPDATE SET
                             log_odds = EXCLUDED.log_odds,
-                            probability = EXCLUDED.probability,
                             updated_at = EXCLUDED.updated_at
                         """,
                         curve.value,
                         log_odds,
-                        probability,
-                        updated_at,
+                        _to_datetime(updated_at),
                     )
 
     async def upsert_signal(self, signal: Signal) -> None:
@@ -98,7 +106,7 @@ class SignalDatabase:
                 ON CONFLICT (signal_id, timestamp) DO NOTHING
                 """,
                 signal.signal_id,
-                signal.timestamp,
+                _to_datetime(signal.timestamp),
                 signal.curve.value,
                 signal.break_prob_1y,
                 signal.break_prob_5y,

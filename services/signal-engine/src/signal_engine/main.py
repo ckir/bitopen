@@ -116,7 +116,10 @@ class SignalEngine:
             all_signals.extend(signals)
 
             evidence_strength = self.bayesian.compute_evidence_strength(event)
-            event_at = datetime.fromtimestamp(event.published_at / 1000.0, tz=timezone.utc)
+            ts_val = float(event.published_at)
+            while ts_val > 1e11:
+                ts_val /= 1000.0
+            event_at = datetime.fromtimestamp(ts_val, tz=timezone.utc)
             for s in signals:
                 prob = self.bayesian.update(s.curve, evidence_strength, event_at)
                 posteriors[s.curve] = (
