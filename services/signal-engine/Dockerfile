@@ -1,5 +1,5 @@
-# Build stage
-FROM python:3.12-slim as builder
+# Build stage (expects repository root as build context)
+FROM python:3.12-slim AS builder
 
 WORKDIR /app
 
@@ -9,11 +9,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy dependency files
-COPY pyproject.toml ./
+# Copy dependency files and source
+COPY services/signal-engine/pyproject.toml ./
+COPY services/signal-engine/src/ ./src/
+COPY gen/python ./gen/python
 
-# Install dependencies
-RUN pip install --no-cache-dir --prefix=/install .
+# Install dependencies and generated proto bindings
+RUN pip install --no-cache-dir --prefix=/install . ./gen/python
 
 # Runtime stage
 FROM python:3.12-slim
@@ -29,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /install /usr/local
 
 # Copy application code
-COPY src/signal_engine ./signal_engine
+COPY services/signal-engine/src/signal_engine ./signal_engine
 
 # Create non-root user
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app

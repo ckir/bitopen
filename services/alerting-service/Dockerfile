@@ -1,22 +1,23 @@
-# Build stage
-FROM golang:1.26-alpine as builder
+# Build stage (expects repository root as build context)
+FROM golang:1.26-alpine AS builder
 
-WORKDIR /app
+WORKDIR /repo/services/alerting-service
 
 # Install build dependencies
 RUN apk add --no-cache git make
 
-# Copy go mod files
-COPY go.mod go.sum ./
+# Copy local proto module and go mod files
+COPY gen/go /repo/gen/go
+COPY services/alerting-service/go.mod services/alerting-service/go.sum ./
 
 # Download dependencies
 RUN go mod download
 
 # Copy source code
-COPY . .
+COPY services/alerting-service/ .
 
 # Build binary
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o alerting-service .
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o /app/alerting-service .
 
 # Runtime stage
 FROM alpine:3.20

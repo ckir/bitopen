@@ -248,8 +248,8 @@ services:
 
   api-gateway:
     build:
-      context: .
-      dockerfile: services/api-gateway/Dockerfile
+      context: services/api-gateway
+      dockerfile: Dockerfile
     container_name: crypto-risk-api-gateway
     ports:
       - "127.0.0.1:8080:8080"
@@ -346,8 +346,8 @@ services:
 
   research-api:
     build:
-      context: .
-      dockerfile: services/research-api/Dockerfile
+      context: services/research-api
+      dockerfile: Dockerfile
     container_name: crypto-risk-research-api
     ports:
       - "127.0.0.1:8888:8888"
