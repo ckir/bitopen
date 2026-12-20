@@ -1,6 +1,6 @@
 """Data providers for backtest engine"""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 import pandas as pd
 from sqlalchemy import create_engine, text
@@ -70,7 +70,11 @@ class SignalProvider:
         self._signal_cache = [
             Signal(
                 signal_id=str(row["signal_id"]),
-                timestamp=row["timestamp"],
+                timestamp=(
+                    row["timestamp"].astimezone(timezone.utc).replace(tzinfo=None)
+                    if getattr(row["timestamp"], "tzinfo", None) is not None
+                    else row["timestamp"]
+                ),
                 curve=str(row["curve"]),
                 break_prob_1y=float(row["break_prob_1y"]),
                 break_prob_5y=float(row["break_prob_5y"]),
@@ -157,7 +161,7 @@ class MarketDataProvider:
             return
 
         df = pd.DataFrame([dict(r) for r in rows])
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
+        df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True).dt.tz_localize(None)
         df = df.set_index("timestamp").sort_index()
         self._market_cache = df
         self._loaded = True
