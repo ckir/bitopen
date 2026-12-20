@@ -170,7 +170,6 @@ async def main():
         pass
     finally:
         await grpc_server.stop(grace=5)
-    finally:
         service.shutdown()
         logger.info("Backtest service stopped")
 

@@ -72,6 +72,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("grpc.port", 9091)
 
 	// Storage defaults
+	v.SetDefault("storage.timescaledb.url", "")
 	v.SetDefault("storage.timescaledb.pool_size", 10)
 	v.SetDefault("storage.timescaledb.batch_size", 500)
 	v.SetDefault("storage.timescaledb.batch_timeout", "1s")

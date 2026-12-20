@@ -1,0 +1,38 @@
+[kafka]
+brokers = "kafka:29092"
+topic = "cryptanalytic.events.v1"
+transactional_id_prefix = "ingestion"
+
+[dedup]
+window_ms = 3600000
+max_entries = 10000
+
+[polling]
+interval_secs = 300
+lookback_days = 1
+
+[sources.arxiv]
+enabled = true
+categories = ["cs.CR", "math.NT", "cs.IT"]
+max_results = 100
+rate_limit_per_sec = 0.33
+
+[sources.eprint]
+enabled = true
+rss_url = "https://eprint.iacr.org/rss/rss.xml"
+rate_limit_per_sec = 0.5
+
+[sources.nist]
+enabled = true
+mailing_list_url = "https://csrc.nist.gov/News/2026/pqc-forum"
+rate_limit_per_sec = 0.1
+
+[sources.github]
+enabled = true
+token = ""
+rate_limit_per_sec = 1.0
+
+[sources.twitter]
+enabled = false
+bearer_token = ""
+rate_limit_per_sec = 0.5

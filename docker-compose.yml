@@ -219,6 +219,7 @@ services:
   loki:
     image: grafana/loki:2.9.4
     container_name: crypto-risk-loki
+    user: "0"
     command: ['-config.file=/etc/loki/loki.yaml']
     ports:
       - "127.0.0.1:3100:3100"
@@ -300,6 +301,7 @@ services:
     container_name: crypto-risk-ingestion-service
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - INGESTION__KAFKA__BROKERS=kafka:29092
       - DATABASE_URL=postgresql://crypto_risk:${POSTGRES_PASSWORD:-dev-postgres-password-change-me}@timescaledb:5432/crypto_risk
     depends_on:
       kafka:
@@ -316,8 +318,10 @@ services:
       - "127.0.0.1:9091:9091"
     environment:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+      - MARKET_DATA_KAFKA_BROKERS=kafka:29092
       - REDIS_URL=redis://:${REDIS_PASSWORD:-dev-redis-password-change-me}@redis:6379/0
       - DATABASE_URL=postgresql://crypto_risk:${POSTGRES_PASSWORD:-dev-postgres-password-change-me}@timescaledb:5432/crypto_risk
+      - MARKET_DATA_STORAGE_TIMESCALEDB_URL=postgresql://crypto_risk:${POSTGRES_PASSWORD:-dev-postgres-password-change-me}@timescaledb:5432/crypto_risk
     depends_on:
       kafka:
         condition: service_healthy
