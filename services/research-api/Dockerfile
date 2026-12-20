@@ -56,7 +56,7 @@ EXPOSE 8888 8889
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-    CMD /bin/sh -c 'curl -sf -H "Authorization: token ${KERNEL_GATEWAY_TOKEN:-}" http://localhost:8888/api/kernels >/dev/null' || exit 1
+    CMD /bin/sh -c 'curl -sf -H "Authorization: token ${KERNEL_GATEWAY_TOKEN:-}" http://localhost:8888/api/kernelspecs >/dev/null' || exit 1
 
 # Default command - run kernel gateway
 CMD ["python", "-m", "research_api.kernel_gateway", "--KernelGatewayApp.ip=0.0.0.0", "--KernelGatewayApp.port=8888"]
