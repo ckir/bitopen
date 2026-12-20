@@ -260,7 +260,7 @@ def test_jupyter_kernel_gateway_config():
     assert app.api == "kernel_gateway.jupyter_websocket"
     assert app.prespawn_count >= 1
     assert "python" in app.kernel_cmd[0]
-    assert "DATABASE_URL" in app.env_whitelist
+    assert "RESEARCH_DATABASE_URL" in app.env_whitelist
     assert "MLFLOW_TRACKING_URI" in app.env_whitelist
 
 

@@ -19,7 +19,15 @@ export const mutationResolvers = {
         severity: input.severity,
         enabled: true,
       });
-      return res.rule;
+      return {
+        ruleId: res.rule?.ruleId ?? '',
+        name: res.rule?.name ?? input.name,
+        condition: input.condition ?? '',
+        severity: res.rule?.severity ?? input.severity,
+        channels: input.channels ?? [],
+        cooldownMinutes: input.cooldownMinutes ?? 0,
+        enabled: res.rule?.enabled ?? true,
+      };
     },
 
     runBacktest: async (
