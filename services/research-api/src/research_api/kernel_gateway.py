@@ -41,8 +41,8 @@ class ResearchKernelGatewayApp(KernelGatewayApp):
         "KERNEL_GATEWAY_ALLOWED_ORIGINS",
         "http://localhost:3000",
     )
-    allow_credentials = True
-    allow_headers = ["Content-Type", "Authorization"]
+    allow_credentials = "true"
+    allow_headers = "Content-Type, Authorization"
     
     # Authentication (optional - can be disabled for development)
     auth_token = os.environ.get("KERNEL_GATEWAY_TOKEN", "")
